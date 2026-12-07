@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#202737">
+<title>حجز جهاز — يورو جيمنج</title>
+<meta name="description" content="اختار الجهاز والوقت وسيب اسمك ورقمك، والمحل يأكدلك الحجز في دقايق.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="glow glow--a" aria-hidden="true"></div>
+<div class="glow glow--b" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar__inner glass">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">▶</span>
+      <span class="brand__text">
+        <strong id="shopName">—</strong>
+        <small id="shopArea"></small>
+      </span>
+    </div>
+    <span class="status" id="openStatus">
+      <span class="status__dot" aria-hidden="true"></span>
+      <span id="openStatusText">…</span>
+    </span>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>احجز جهازك <span class="grad">قبل ما تيجي</span></h1>
+    <p class="hero__sub">اختار الجهاز والوقت، وسيب اسمك ورقمك. المحل يأكدلك الحجز في دقايق.</p>
+    <ul class="facts">
+      <li><span class="facts__k" id="fromPrice">—</span><span class="facts__v">أقل سعر للساعة</span></li>
+      <li><span class="facts__k" id="hoursLabel">—</span><span class="facts__v">مواعيد العمل</span></li>
+      <li><span class="facts__k" id="deviceCount">—</span><span class="facts__v">أجهزة</span></li>
+    </ul>
+  </section>
+
+  <section class="section" id="devices">
+    <div class="section__head">
+      <h2>الأجهزة</h2>
+      <span class="hint">السعر بالساعة</span>
+    </div>
+    <div class="devices" id="deviceList"></div>
+  </section>
+
+  <section class="section" id="book">
+    <div class="card book">
+      <div class="book__head">
+        <h2>طلب حجز</h2>
+        <p>اختار اللي تحبه، وبعدها ابعت الطلب على واتساب المحل.</p>
+      </div>
+
+      <form id="bookForm" novalidate>
+        <fieldset class="step">
+          <legend><span class="step__n">1</span> الجهاز</legend>
+          <div class="chips chips--grid4" id="deviceChips"></div>
+        </fieldset>
+
+        <fieldset class="step">
+          <legend><span class="step__n">2</span> اليوم</legend>
+          <div class="chips chips--grid3" id="dateChips"></div>
+        </fieldset>
+
+        <fieldset class="step">
+          <legend><span class="step__n">3</span> الساعة</legend>
+          <div class="slots" id="slotGrid"></div>
+          <p class="note" id="slotNote" hidden></p>
+        </fieldset>
+
+        <fieldset class="step">
+          <legend><span class="step__n">4</span> اللعب والمدة</legend>
+          <div class="chips chips--grid2" id="playChips"></div>
+          <div class="chips chips--grid3" id="durChips" style="margin-top:8px"></div>
+        </fieldset>
+
+        <fieldset class="step">
+          <legend><span class="step__n">5</span> بياناتك</legend>
+          <div class="fields">
+            <label class="field">
+              <span>الاسم</span>
+              <input id="custName" name="name" type="text" autocomplete="name" placeholder="اسمك إيه؟" maxlength="40">
+            </label>
+            <label class="field">
+              <span>رقم الموبايل</span>
+              <input id="custPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" maxlength="20" dir="ltr">
+            </label>
+          </div>
+          <p class="err" id="formErr" hidden></p>
+        </fieldset>
+
+        <div class="total">
+          <span class="total__label">التقدير</span>
+          <strong class="total__value" id="totalPrice">—</strong>
+        </div>
+
+        <button class="btn btn--primary" type="submit">ابعت طلب الحجز</button>
+        <p class="fineprint">الطلب بيروح على واتساب المحل. الحجز يبقى مؤكد لما المحل يرد عليك.</p>
+      </form>
+    </div>
+  </section>
+
+  <section class="section" id="success" hidden>
+    <div class="card done">
+      <div class="done__icon" aria-hidden="true">✓</div>
+      <h2>طلبك جاهز</h2>
+      <p class="done__sub">افتح واتساب واضغط إرسال، والمحل يرد عليك يأكد أو يعتذر.</p>
+      <dl class="summary" id="summary"></dl>
+      <a class="btn btn--wa" id="waBtn" href="#" target="_blank" rel="noopener">افتح واتساب وابعت الطلب</a>
+      <a class="btn btn--ghost" id="callBtn" href="#">كلم المحل</a>
+      <button class="linkbtn" type="button" id="againBtn">احجز جهاز تاني</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p id="footShop">—</p>
+    <p class="foot__small">من غير تحميل ومن غير حساب. الصفحة بتفتح من لينك وبس.</p>
+  </footer>
+</main>
+
+<div class="stickybar" id="stickyBar">
+  <div class="stickybar__inner glass">
+    <span class="stickybar__price"><strong id="stickyPrice">—</strong> <span>الساعة</span></span>
+    <a class="btn btn--primary btn--sm" href="#book">احجز دلوقتي</a>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
