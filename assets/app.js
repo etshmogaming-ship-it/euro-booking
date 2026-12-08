@@ -17,6 +17,7 @@
 
   var SLOT = Number(booking.slotMinutes) || 30;
   var DURATIONS = (booking.durations || [1, 2, 3]).map(Number);
+  var OPEN_ENDED = booking.openEnded !== false;
   var DAYS = Number(booking.daysAhead) || 3;
   var LEAD = booking.minLeadMinutes == null ? 30 : Number(booking.minLeadMinutes);
   var CUR = shop.currency || 'ج.م';
@@ -37,11 +38,15 @@
     var p = String(v || '').split(':');
     return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
   }
-  function openMin() { return toMin(hours.open || '13:00'); }
+  function openMin() { return toMin(hours.open || '00:00'); }
   function closeMin() {
     var o = openMin(), c = toMin(hours.close || '03:00');
     return c <= o ? c + 1440 : c;
   }
+  /* المحل فاتح 24 ساعة = من 00:00 لـ 24:00 — يعني اليوم كله */
+  function fullDay() { return openMin() === 0 && closeMin() >= 1440; }
+  function isOpenDur() { return state.duration === 'open'; }
+  function durMinutes() { return isOpenDur() ? 0 : Number(state.duration) * 60; }
   function fmtTime(mins) {
     var m = ((mins % 1440) + 1440) % 1440;
     var h = Math.floor(m / 60), mi = m % 60;
@@ -70,6 +75,7 @@
     var now = new Date();
     var m = now.getHours() * 60 + now.getMinutes();
     if (CLOSED_DAYS.indexOf(now.getDay()) !== -1) return false;
+    if (fullDay()) return true;
     var o = openMin(), c = closeMin();
     if (c > 1440) return m >= o || m < c - 1440;
     return m >= o && m < c;
@@ -93,7 +99,10 @@
     var v = Number(play === 'multi' ? d.multi : d.single) || 0;
     return v > 0 ? v : shopRate(play);
   }
-  function durLabel(h) { return h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات'; }
+  function durLabel(h) {
+    if (h === 'open') return 'مفتوح (لحد 24 ساعة)';
+    return h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات';
+  }
   function playLabel(p) { return p === 'multi' ? 'مالتي' : 'فردي'; }
 
   /* ---------- header ---------- */
@@ -103,7 +112,7 @@
     $('shopName').textContent = name;
     $('shopArea').textContent = shop.area || '';
     $('footShop').textContent = name + (shop.area ? ' • ' + shop.area : '');
-    $('hoursLabel').textContent = fmtTime(openMin()) + ' — ' + fmtTime(closeMin());
+    $('hoursLabel').textContent = fullDay() ? '24 ساعة' : fmtTime(openMin()) + ' — ' + fmtTime(closeMin());
 
     var best = null, anyBest = null;
     devices.forEach(function (d) {
@@ -194,11 +203,14 @@
   }
 
   /* مواعيد يوم واحد، مرتبة بالساعة، وكلها على تاريخ اليوم ده بالظبط.
-     اليوم بيتقسم لجزئين: الفجر (من نص الليل لحد وقت القفل) وباقي اليوم (من وقت الفتح).
-     يعني اللي بيتعرض تحت «النهاردة» بيتسجل بتاريخ النهاردة، حتى لو الساعة بعد نص الليل. */
+     المحل فاتح 24 ساعة: اليوم كله من 00:00 لـ 24:00، وأي بداية مسموحة حتى لو المدة
+     كملت بعد نص الليل (المحل مش بيقفل).
+     لو المحل له مواعيد: اليوم بيتقسم لجزئين، الفجر (من نص الليل لحد وقت القفل) وباقي
+     اليوم (من وقت الفتح)، والمدة لازم تخلص قبل القفل.
+     «مفتوح» مالوش مدة، فمش بيأثر على المواعيد. */
   function slotsFor(offset) {
     var base = dayStart(offset), o = openMin(), c = closeMin(), out = [], seen = {};
-    var now = Date.now(), dur = state.duration * 60;
+    var now = Date.now(), dur = durMinutes();
     function push(m) {
       if (seen[m]) return;
       seen[m] = 1;
@@ -208,11 +220,15 @@
       out.push({ min: m, label: fmtTime(m) });
     }
     var i;
-    if (c > 1440) {
-      /* الفجر بتاع اليوم ده — المحل فاتح بعد نص الليل */
-      for (i = 0; i + dur <= c - 1440; i += SLOT) push(i);
+    if (fullDay()) {
+      for (i = 0; i < 1440; i += SLOT) push(i);
+    } else {
+      if (c > 1440) {
+        /* الفجر بتاع اليوم ده — المحل فاتح بعد نص الليل */
+        for (i = 0; i + dur <= c - 1440; i += SLOT) push(i);
+      }
+      for (i = o; i < 1440 && i + dur <= c; i += SLOT) push(i);
     }
-    for (i = o; i < 1440 && i + dur <= c; i += SLOT) push(i);
     out.sort(function (a, b) { return a.min - b.min; });
     return out;
   }
@@ -269,12 +285,16 @@
   function paintDurations() {
     var wrap = $('durChips');
     var d = device(state.deviceId);
+    var list = OPEN_ENDED ? DURATIONS.concat(['open']) : DURATIONS.slice();
+    wrap.className = 'chips ' + (list.length % 2 === 0 ? 'chips--grid2' : 'chips--grid3');
     wrap.innerHTML = '';
-    DURATIONS.forEach(function (h) {
+    list.forEach(function (h) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip' + (h === state.duration ? ' is-on' : '');
-      b.innerHTML = durLabel(h) + '<small>' + money(rate(d, state.play) * h) + '</small>';
+      b.innerHTML = h === 'open'
+        ? 'مفتوح<small>لحد 24 ساعة</small>'
+        : durLabel(h) + '<small>' + money(rate(d, state.play) * h) + '</small>';
       b.addEventListener('click', function () {
         state.duration = h;
         state.slot = null;
@@ -286,7 +306,11 @@
 
   function paintTotal() {
     var d = device(state.deviceId);
-    $('totalPrice').textContent = d ? money(rate(d, state.play) * state.duration) : 'اختار الجهاز';
+    var tp = $('totalPrice');
+    tp.classList.toggle('is-txt', !!(d && isOpenDur()));
+    tp.textContent = !d
+      ? 'اختار الجهاز'
+      : isOpenDur() ? 'مفتوح — بيتحسب عند الإغلاق' : money(rate(d, state.play) * state.duration);
   }
 
   function selectDevice(id) {
@@ -619,7 +643,8 @@
       bookTime: state.slot === null ? '' : hhmm(state.slot),
       play: playLabel(state.play),
       duration: state.duration,
-      total: rate(d, state.play) * state.duration,
+      durationH: isOpenDur() ? 0 : state.duration,
+      total: isOpenDur() ? 0 : rate(d, state.play) * state.duration,
       ref: refCode()
     };
   }
@@ -632,7 +657,7 @@
       'اليوم: ' + b.day + (b.date ? ' ' + b.date : ''),
       'الساعة: ' + b.time,
       'المدة: ' + durLabel(b.duration),
-      'التقدير: ' + money(b.total),
+      'التقدير: ' + (b.duration === 'open' ? 'بيتحسب عند الإغلاق' : money(b.total)),
       'الاسم: ' + b.name,
       'الموبايل: ' + b.phone,
       'كود الطلب: ' + b.ref
@@ -659,7 +684,7 @@
       play: state.play,
       book_date: b.bookDate,
       book_time: b.bookTime,
-      duration_h: b.duration,
+      duration_h: b.durationH,
       total: b.total,
       /* الحجز بيتسجل باسم الصفحة نفسها مش باسم مصدر الأجهزة المعروضة،
          عشان البرنامج ميعتبرهوش حجز تجربة مهما كان مصدر الأجهزة */
@@ -689,7 +714,7 @@
       ['اليوم', b.day + (b.date ? ' • ' + b.date : '')],
       ['الساعة', b.time],
       ['المدة', durLabel(b.duration)],
-      ['التقدير', money(b.total)],
+      ['التقدير', b.duration === 'open' ? 'بيتحسب عند الإغلاق' : money(b.total)],
       ['الاسم', b.name],
       ['الموبايل', b.phone],
       ['كود الطلب', b.ref]
