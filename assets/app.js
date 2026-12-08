@@ -193,15 +193,27 @@
     }
   }
 
+  /* مواعيد يوم واحد، مرتبة بالساعة، وكلها على تاريخ اليوم ده بالظبط.
+     اليوم بيتقسم لجزئين: الفجر (من نص الليل لحد وقت القفل) وباقي اليوم (من وقت الفتح).
+     يعني اللي بيتعرض تحت «النهاردة» بيتسجل بتاريخ النهاردة، حتى لو الساعة بعد نص الليل. */
   function slotsFor(offset) {
-    var base = dayStart(offset), o = openMin(), c = closeMin(), out = [];
-    var now = Date.now();
-    for (var m = o; m + state.duration * 60 <= c; m += SLOT) {
+    var base = dayStart(offset), o = openMin(), c = closeMin(), out = [], seen = {};
+    var now = Date.now(), dur = state.duration * 60;
+    function push(m) {
+      if (seen[m]) return;
+      seen[m] = 1;
       var t = new Date(base.getTime());
       t.setMinutes(t.getMinutes() + m);
-      if (t.getTime() < now + LEAD * 60000) continue;
+      if (t.getTime() < now + LEAD * 60000) return;
       out.push({ min: m, label: fmtTime(m) });
     }
+    var i;
+    if (c > 1440) {
+      /* الفجر بتاع اليوم ده — المحل فاتح بعد نص الليل */
+      for (i = 0; i + dur <= c - 1440; i += SLOT) push(i);
+    }
+    for (i = o; i < 1440 && i + dur <= c; i += SLOT) push(i);
+    out.sort(function (a, b) { return a.min - b.min; });
     return out;
   }
 
