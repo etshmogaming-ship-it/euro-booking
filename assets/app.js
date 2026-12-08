@@ -7,6 +7,10 @@
   var booking = S.booking || {};
   var devices = (S.devices || []).filter(function (d) { return d && d.name; });
 
+  /* لو supabase متظبط: الأجهزة والأسعار والمواعيد بتيجي من المحل،
+     وdevices اللي فوق تفضل نسخة احتياطية. */
+  var SB = (S.supabase && S.supabase.url && S.supabase.anonKey) ? S.supabase : null;
+
   var SLOT = Number(booking.slotMinutes) || 30;
   var DURATIONS = (booking.durations || [1, 2, 3]).map(Number);
   var DAYS = Number(booking.daysAhead) || 3;
@@ -70,10 +74,20 @@
     for (var i = 0; i < devices.length; i++) if (devices[i].id === id) return devices[i];
     return null;
   }
+  /* أقل سعر في المحل لنوع اللعب ده — احتياطي لما مفيش جهاز متحدد */
+  function shopRate(play) {
+    var key = play === 'multi' ? 'multi' : 'single';
+    var best = null;
+    for (var i = 0; i < devices.length; i++) {
+      var n = Number(devices[i][key]) || 0;
+      if (n > 0 && (best === null || n < best)) best = n;
+    }
+    return best === null ? 0 : best;
+  }
   function rate(d, play) {
-    if (!d) return 0;
-    var v = play === 'multi' ? d.multi : d.single;
-    return Number(v) || 0;
+    if (!d) return shopRate(play);
+    var v = Number(play === 'multi' ? d.multi : d.single) || 0;
+    return v > 0 ? v : shopRate(play);
   }
   function durLabel(h) { return h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات'; }
   function playLabel(p) { return p === 'multi' ? 'مالتي' : 'فردي'; }
@@ -87,16 +101,17 @@
     $('footShop').textContent = name + (shop.area ? ' • ' + shop.area : '');
     $('hoursLabel').textContent = fmtTime(openMin()) + ' — ' + fmtTime(closeMin());
 
-    var best = null, count = 0;
+    var best = null, anyBest = null;
     devices.forEach(function (d) {
-      if (d.available === false) return;
-      count++;
       var p = rate(d, 'single');
+      if (anyBest === null || p < anyBest) anyBest = p;
+      if (d.available === false) return;
       if (best === null || p < best) best = p;
     });
+    if (best === null) best = anyBest;   /* كل الأجهزة مشغولة: نعرض سعر المحل بدل شرطة */
     $('fromPrice').textContent = best === null ? '—' : money(best);
     $('stickyPrice').textContent = best === null ? '—' : 'من ' + best;
-    $('deviceCount').textContent = count;
+    $('deviceCount').textContent = devices.length;
 
     var open = isOpenNow();
     $('openStatus').classList.toggle('is-closed', !open);
@@ -243,7 +258,7 @@
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip' + (h === state.duration ? ' is-on' : '');
-      b.innerHTML = durLabel(h) + '<small>' + (d ? money(rate(d, state.play) * h) : ' ') + '</small>';
+      b.innerHTML = durLabel(h) + '<small>' + money(rate(d, state.play) * h) + '</small>';
       b.addEventListener('click', function () {
         state.duration = h;
         state.slot = null;
@@ -263,6 +278,137 @@
     state.slot = null;
     paintDevices(); paintDeviceChips(); paintPlay(); paintDurations(); paintSlots(); paintTotal();
     $('formErr').hidden = true;
+  }
+
+  /* ---------- live data from the shop ---------- */
+  var live = { ok: false, at: 0, busy: false, timer: null };
+  var REFRESH_MS = 45000;
+
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function hhmm(mins) {
+    var m = ((Number(mins) % 1440) + 1440) % 1440;
+    return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  }
+  function clockNow() { return fmtTime(new Date().getHours() * 60 + new Date().getMinutes()); }
+
+  function sbBase() { return String(SB.url).replace(/\/+$/, '') + '/rest/v1/'; }
+  function sbHeaders() { return { apikey: SB.anonKey, Authorization: 'Bearer ' + SB.anonKey }; }
+  function withTimeout(p, ms) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { rej(new Error('timeout')); }, ms);
+      p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
+  function sbGet(table, query) {
+    return fetch(sbBase() + table + '?' + query, { headers: sbHeaders(), cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+  }
+
+  /* "13:00" أو "13:00:00" أو "13" -> "13:00" */
+  function hm(v) {
+    var s = String(v == null ? '' : v).trim();
+    var m = s.match(/^(\d{1,2})[:.](\d{2})/);
+    if (m) return pad(Number(m[1])) + ':' + m[2];
+    if (/^\d{1,2}$/.test(s)) return pad(Number(s)) + ':00';
+    return '';
+  }
+
+  function applyShop(r) {
+    if (!r) return;
+    if (r.name) shop.name = r.name;
+    if (r.area) shop.area = r.area;
+    if (r.phone) shop.phone = String(r.phone);
+    if (r.whatsapp) shop.whatsapp = String(r.whatsapp).replace(/\D/g, '');
+    if (r.currency) CUR = r.currency;
+    var o = hm(r.hours_open), c = hm(r.hours_close);
+    if (o) hours.open = o;
+    if (c) hours.close = c;
+    if (Array.isArray(r.closed_days)) {
+      CLOSED_DAYS = r.closed_days.map(Number).filter(function (n) { return n >= 0 && n <= 6; });
+    }
+    if (r.maps_url) shop.mapsUrl = r.maps_url;
+  }
+
+  function mapRow(r) {
+    return {
+      id: String(r.id),
+      name: r.name || ('جهاز ' + r.id),
+      type: r.type || '',
+      note: r.note || '',
+      single: Number(r.single) || 0,
+      multi: Number(r.multi) || 0,
+      available: String(r.status || '').toLowerCase() !== 'busy',
+      busyUntil: r.busy_until || null
+    };
+  }
+
+  function paintFresh() {
+    var el = $('freshLine');
+    if (!el) return;
+    if (!SB) { el.hidden = true; return; }
+    el.hidden = false;
+    el.classList.toggle('is-stale', !live.ok);
+    if (live.ok) {
+      el.textContent = 'محدّث من المحل • ' + clockNow();
+    } else if (live.at) {
+      var mins = Math.max(1, Math.round((Date.now() - live.at) / 60000));
+      el.textContent = 'آخر تحديث من ' + mins + ' دقيقة';
+    } else {
+      el.textContent = 'مش قادر يحدّث من المحل دلوقتي';
+    }
+  }
+
+  function repaintAll() {
+    paintShop(); paintDevices(); paintDeviceChips(); paintPlay(); paintDurations(); paintSlots(); paintTotal();
+  }
+
+  function reconcilePick() {
+    var cur = device(state.deviceId);
+    if (cur && cur.available !== false) return;
+    var next = null;
+    for (var i = 0; i < devices.length; i++) {
+      if (devices[i].available !== false) { next = devices[i].id; break; }
+    }
+    state.deviceId = next;
+    state.slot = null;
+  }
+
+  function refreshLive() {
+    if (!SB || live.busy) return;
+    live.busy = true;
+    var devP = withTimeout(sbGet('devices', 'select=id,name,type,note,single,multi,status,busy_until&order=sort,id'), 12000);
+    var shopP = withTimeout(sbGet('shop', 'select=name,area,phone,whatsapp,hours_open,hours_close,closed_days,currency,maps_url&limit=1'), 12000)
+      .catch(function () { return null; });
+
+    Promise.all([devP, shopP]).then(function (res) {
+      var list = (Array.isArray(res[0]) ? res[0] : []).map(mapRow).filter(function (d) { return d.name; });
+      if (!list.length) throw new Error('empty');
+      devices = list;
+      if (Array.isArray(res[1]) && res[1][0]) applyShop(res[1][0]);
+      live.ok = true;
+      live.at = Date.now();
+      reconcilePick();
+      repaintAll();
+    }).catch(function () {
+      /* السيرفر مش راد — نسيب آخر بيانات شغالة (أو اللي في config.js) زي ما هي */
+    }).then(function () {
+      live.busy = false;
+      paintFresh();
+    });
+  }
+
+  function startLive() {
+    if (!SB) return;
+    paintFresh();
+    function stop() { if (live.timer) { clearInterval(live.timer); live.timer = null; } }
+    function run() { stop(); live.timer = setInterval(refreshLive, REFRESH_MS); refreshLive(); }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') run(); else stop();
+    });
+    run();
   }
 
   /* ---------- form ---------- */
@@ -293,6 +439,8 @@
       day: dayLabel(state.day),
       date: dayDate(state.day),
       time: state.slot === null ? '' : fmtTime(state.slot),
+      bookDate: ymd(dayStart(state.day)),
+      bookTime: state.slot === null ? '' : hhmm(state.slot),
       play: playLabel(state.play),
       duration: state.duration,
       total: rate(d, state.play) * state.duration,
@@ -317,6 +465,33 @@
   function waLink(text) {
     var num = String(shop.whatsapp || '').replace(/\D/g, '');
     return 'https://wa.me/' + num + '?text=' + encodeURIComponent(text);
+  }
+
+  /* بيسجّل الحجز عند المحل. بيرجع true/false ومش بيرمي خطأ أبدًا. */
+  function postBooking(b) {
+    if (!SB) return Promise.resolve(false);
+    var h = sbHeaders();
+    h['Content-Type'] = 'application/json';
+    h.Prefer = 'return=minimal';
+    var row = {
+      ref: b.ref,
+      name: b.name,
+      phone: b.phone,
+      device_id: b.device.id,
+      device_name: b.device.name,
+      device_type: b.device.type || null,
+      play: state.play,
+      book_date: b.bookDate,
+      book_time: b.bookTime,
+      duration_h: b.duration,
+      total: b.total
+    };
+    return withTimeout(fetch(sbBase() + 'bookings', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify(row),
+      keepalive: true
+    }).then(function (r) { return r.ok; }), 8000).catch(function () { return false; });
   }
 
   function showError(msg) {
@@ -370,7 +545,22 @@
     } catch (err) {}
 
     var link = paintSuccess(b);
-    setTimeout(function () { window.location.href = link; }, 320);
+
+    /* من غير سيرفر: نفس السلوك القديم بالظبط */
+    if (!SB) {
+      setTimeout(function () { window.location.href = link; }, 320);
+      return;
+    }
+
+    /* بنسجّل الحجز عند المحل، وفي كل الحالات (نجح أو فشل) بنروح واتساب */
+    var moved = false;
+    var go = function () {
+      if (moved) return;
+      moved = true;
+      window.location.href = link;
+    };
+    setTimeout(go, 2500);
+    postBooking(b).then(go, go);
   });
 
   $('againBtn').addEventListener('click', function () {
@@ -410,6 +600,8 @@
   }
 
   paintDeviceChips(); paintDates(); paintPlay(); paintDurations(); paintSlots(); paintTotal();
+
+  startLive();
 
   try {
     var n = localStorage.getItem('euro_name');
