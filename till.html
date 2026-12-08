@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1320">
+<title>شاشة الكاشير — EURO</title>
+<meta name="description" content="شاشة صاحب المحل: الأجهزة المشغولة والمستحق، وإغلاق جهاز وتحصيل المبلغ.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="كاشير EURO">
+<link rel="icon" href="assets/favicon.png" sizes="64x64" type="image/png">
+<link rel="apple-touch-icon" href="assets/favicon-180.png">
+<link rel="stylesheet" href="assets/till.css">
+</head>
+<body>
+
+<div class="glow glow--a" aria-hidden="true"></div>
+<div class="glow glow--b" aria-hidden="true"></div>
+
+<!-- ======================= PIN ======================= -->
+<section class="gate" id="gate" hidden>
+  <div class="gate__card">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.9 7.6h10.2a4.1 4.1 0 0 1 4 4.9l-.7 3.7a2.3 2.3 0 0 1-4.2 1l-1.4-2H9.2l-1.4 2a2.3 2.3 0 0 1-4.2-1l-.7-3.7a4.1 4.1 0 0 1 4-4.9Z"/><path d="M8.2 11v3M6.7 12.5h3"/><circle cx="15.6" cy="11.6" r=".85"/><circle cx="17.4" cy="13.4" r=".85"/></svg></span>
+      <span class="brand__text">
+        <strong id="gateShop">EURO</strong>
+        <small>شاشة الكاشير</small>
+      </span>
+    </div>
+    <h1>ادخل بكود الشاشة</h1>
+    <p class="gate__msg" id="gateMsg">الكود اللي متحط في البرنامج على الكمبيوتر.</p>
+    <form id="pinForm" novalidate>
+      <input id="pinInput" type="tel" inputmode="numeric" autocomplete="off" autocorrect="off"
+             spellcheck="false" maxlength="8" placeholder="1234" aria-label="كود الشاشة">
+      <button type="submit" class="btn btn--blue" id="pinBtn">دخول</button>
+    </form>
+    <p class="gate__hint" id="gateHint">لو الكود مش معاك: البرنامج على الكمبيوتر ← الإعدادات ← شاشة الموبايل.</p>
+  </div>
+</section>
+
+<!-- ======================= APP ======================= -->
+<div class="app" id="app" hidden>
+
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.9 7.6h10.2a4.1 4.1 0 0 1 4 4.9l-.7 3.7a2.3 2.3 0 0 1-4.2 1l-1.4-2H9.2l-1.4 2a2.3 2.3 0 0 1-4.2-1l-.7-3.7a4.1 4.1 0 0 1 4-4.9Z"/><path d="M8.2 11v3M6.7 12.5h3"/><circle cx="15.6" cy="11.6" r=".85"/><circle cx="17.4" cy="13.4" r=".85"/></svg></span>
+        <span class="brand__text">
+          <strong id="shopName">EURO</strong>
+          <small>شاشة الكاشير</small>
+        </span>
+      </div>
+      <div class="topbar__side">
+        <div class="clock">
+          <b id="clockNow">—</b>
+          <small id="clockSub">—</small>
+        </div>
+        <button type="button" class="iconbtn" id="pinChange" title="تغيير الكود" aria-label="تغيير الكود"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.2" cy="8.2" r="3.4"/><path d="m10.7 10.7 7.1 7.1M14.6 13.2l1.9-1.9M17.2 15.8l1.9-1.9"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <p class="fresh" id="freshLine" hidden></p>
+
+  <main>
+    <section class="stats">
+      <div class="stat stat--busy">
+        <span class="stat__k">الأجهزة المشغولة</span>
+        <b class="stat__v" id="statBusy">—</b>
+      </div>
+      <div class="stat stat--free">
+        <span class="stat__k">الأجهزة الفاضية</span>
+        <b class="stat__v" id="statFree">—</b>
+      </div>
+      <div class="stat stat--wait">
+        <span class="stat__k">مستنية الكمبيوتر</span>
+        <b class="stat__v" id="statPending">—</b>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__head">
+        <h2>الأجهزة المشغولة</h2>
+        <span class="bar" aria-hidden="true"></span>
+      </div>
+      <div class="devlist" id="busyList"></div>
+      <p class="empty" id="busyEmpty" hidden>مفيش أجهزة مشغولة دلوقتي.</p>
+    </section>
+
+    <section class="panel" id="freePanel">
+      <div class="panel__head">
+        <h2>فاضية</h2>
+        <span class="hint" id="freeHint"></span>
+      </div>
+      <div class="freelist" id="freeList"></div>
+    </section>
+
+    <p class="foot-note">الأرقام والمستحق من البرنامج. المبلغ النهائي بيتأكد عند الإغلاق.</p>
+  </main>
+</div>
+
+<!-- ======================= CLOSE SHEET ======================= -->
+<div class="sheet-wrap" id="sheetWrap" hidden>
+  <div class="sheet-backdrop" data-cancel="1"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h2 class="sheet__title" id="sheetTitle">إنهاء جلسة</h2>
+
+    <div class="kv"><span>المدة</span><b id="sheetMins">—</b></div>
+    <div class="kv"><span>حساب الوقت</span><b id="sheetDue">—</b></div>
+    <div class="kv kv--total"><span>الإجمالي</span><b id="sheetTotal">—</b></div>
+
+    <p class="sheet__note" id="sheetNote" hidden></p>
+
+    <label class="field">
+      <span>رقم موبايل العميل (اختياري — للنقاط)</span>
+      <input id="custPhone" type="tel" inputmode="tel" autocomplete="off" maxlength="15" placeholder="01xxxxxxxxx">
+    </label>
+
+    <div class="chips" id="methodChips" role="group" aria-label="طريقة الدفع">
+      <button type="button" class="chip is-on" data-method="كاش">كاش</button>
+      <button type="button" class="chip" data-method="تحويل">تحويل</button>
+      <button type="button" class="chip" data-method="آجل">آجل</button>
+    </div>
+
+    <label class="field">
+      <span id="paidLabel">المبلغ المتحصل</span>
+      <input id="paidInput" type="tel" inputmode="decimal" autocomplete="off">
+    </label>
+
+    <label class="split" id="splitRow">
+      <input type="checkbox" id="splitCheck">
+      <span>دفع مقسوم — جزء كاش وجزء تحويل</span>
+    </label>
+
+    <div class="split-inputs" id="splitInputs" hidden>
+      <label class="field"><span>كاش</span><input id="splitCash" type="tel" inputmode="decimal" autocomplete="off"></label>
+      <label class="field"><span>تحويل</span><input id="splitTransfer" type="tel" inputmode="decimal" autocomplete="off"></label>
+    </div>
+
+    <p class="sheet__err" id="sheetErr" hidden></p>
+
+    <div class="sheet__actions">
+      <button type="button" class="btn btn--green" id="confirmBtn">تأكيد الدفع</button>
+      <button type="button" class="btn btn--ghost" id="cancelBtn">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= DONE ======================= -->
+<div class="sheet-wrap" id="doneWrap" hidden>
+  <div class="sheet-backdrop"></div>
+  <div class="sheet sheet--done" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
+    <div class="done__mark" aria-hidden="true">✓</div>
+    <h2 id="doneTitle">اتسجل</h2>
+    <p class="done__sub" id="doneSub">هيوصل للكمبيوتر أول ما يرجع.</p>
+    <div class="kv"><span>الجهاز</span><b id="doneDevice">—</b></div>
+    <div class="kv"><span>المتحصل</span><b id="donePaid">—</b></div>
+    <p class="done__pending" id="donePending"></p>
+    <button type="button" class="btn btn--blue" id="doneBtn">تمام</button>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="assets/till.js"></script>
+</body>
+</html>

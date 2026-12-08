@@ -1,0 +1,583 @@
+(function () {
+  'use strict';
+
+  var S = window.EURO_SHOP || {};
+  var shop = S.shop || {};
+  var SB = (S.supabase && S.supabase.url && S.supabase.anonKey) ? S.supabase : null;
+
+  var PIN_KEY = 'euro_till_pin';
+  var WAIT_KEY = 'euro_till_waiting';
+  var REFRESH_MS = 20000;     /* البرنامج بيحدّث كل 30 ثانية، والصفحة بتسأل كل 20 */
+  var STALE_MS = 75000;
+  var DUE_STALE_MS = 180000;
+  var WAIT_MAX_MS = 12 * 3600 * 1000;
+
+  var state = {
+    pin: '',
+    data: null,
+    lastOk: 0,
+    busy: false,
+    closing: false,
+    blocked: false,       /* واقفين على شاشة الكود — مفيش سؤال للسيرفر */
+    sheetDev: null,
+    method: 'كاش',
+    waiting: {},          /* sess_id -> { at, device, total, paid } */
+    durNodes: [],
+    poll: null,
+    tick: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function mk(tag, cls, txt) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (txt != null) n.textContent = txt;
+    return n;
+  }
+  function show(node, on) { node.hidden = !on; }
+
+  /* ---------------- storage ---------------- */
+  function readPin() { try { return localStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
+  function savePin(v) { try { localStorage.setItem(PIN_KEY, v); } catch (e) {} }
+  function dropPin() { try { localStorage.removeItem(PIN_KEY); } catch (e) {} }
+  function readWaiting() {
+    try { return JSON.parse(localStorage.getItem(WAIT_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveWaiting() {
+    try { localStorage.setItem(WAIT_KEY, JSON.stringify(state.waiting)); } catch (e) {}
+  }
+
+  /* ---------------- formatting ---------------- */
+  function num(v) {
+    if (v == null || v === '') return NaN;
+    var s = String(v)
+      .replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); })
+      .replace(/[,\s]/g, '');
+    return Number(s);
+  }
+  function plain(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return '0';
+    return String(Math.round(v * 100) / 100);
+  }
+  function money(n) {
+    var v = Number(n);
+    if (!isFinite(v)) return '—';
+    return plain(v) + ' ج';
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function clock(d) {
+    var h = d.getHours(), m = d.getMinutes(), h12 = h % 12;
+    if (h12 === 0) h12 = 12;
+    return h12 + ':' + pad(m) + ' ' + (h < 12 ? 'ص' : 'م');
+  }
+  function parseDate(v) {
+    if (!v) return null;
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function durText(ms) {
+    if (!isFinite(ms) || ms < 0) ms = 0;
+    var total = Math.floor(ms / 60000), h = Math.floor(total / 60), m = total % 60;
+    if (total < 1) return 'أقل من دقيقة';
+    if (h && m) return h + ' س ' + m + ' د';
+    if (h) return h + ' س';
+    return m + ' د';
+  }
+  function ago(ms) {
+    var m = Math.max(0, Math.floor(ms / 60000));
+    if (m < 1) return '';
+    if (m === 1) return 'دقيقة';
+    if (m === 2) return 'دقيقتين';
+    if (m <= 10) return m + ' دقايق';
+    if (m < 60) return m + ' دقيقة';
+    var h = Math.floor(m / 60);
+    if (h === 1) return 'ساعة';
+    if (h === 2) return 'ساعتين';
+    return h + ' ساعات';
+  }
+  function elapsed(dev) {
+    var st = parseDate(dev && dev.started_at);
+    if (!st) return 0;
+    return Math.max(0, Date.now() - st.getTime());
+  }
+  function uuid() {
+    try {
+      if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    } catch (e) {}
+    var b = new Uint8Array(16);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) {
+      for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    }
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var h = [];
+    for (var j = 0; j < 16; j++) h.push(pad(b[j].toString(16)));
+    var s = h.join('');
+    return s.slice(0, 8) + '-' + s.slice(8, 12) + '-' + s.slice(12, 16) + '-' + s.slice(16, 20) + '-' + s.slice(20);
+  }
+
+  /* ---------------- api ---------------- */
+  function rpc(name, body) {
+    var url = String(SB.url).replace(/\/+$/, '') + '/rest/v1/rpc/' + name;
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        apikey: SB.anonKey,
+        Authorization: 'Bearer ' + SB.anonKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        return { status: r.status, ok: r.ok, data: j };
+      }, function () {
+        return { status: r.status, ok: r.ok, data: null };
+      });
+    }, function () {
+      return { status: 0, ok: false, data: null, net: true };
+    });
+  }
+  function first(d) { return Array.isArray(d) ? (d[0] || null) : d; }
+
+  /* ---------------- gate ---------------- */
+  function gateMsg(text, cls) {
+    var n = $('gateMsg');
+    n.textContent = text;
+    n.className = 'gate__msg' + (cls ? ' ' + cls : '');
+  }
+  function showGate() {
+    state.blocked = true;
+    $('app').hidden = true;
+    $('gate').hidden = false;
+    stopPoll();
+    try { $('pinInput').value = ''; } catch (e) {}
+  }
+  function showApp() {
+    state.blocked = false;
+    $('gate').hidden = true;
+    $('app').hidden = false;
+    startPoll();
+  }
+  function pinFailed(err) {
+    dropPin();
+    state.pin = '';
+    state.data = null;
+    if (err === 'none') {
+      gateMsg('لسه مفيش كود متظبط في البرنامج. افتح البرنامج على الكمبيوتر ← الإعدادات ← شاشة الموبايل، وحط كود من 4 لـ 8 أرقام، وبعدين ادخل بيه هنا.', 'is-warn');
+    } else if (err === 'locked') {
+      gateMsg('محاولات كتير غلط. الشاشة مقفولة 10 دقايق — استنى شوية وجرب تاني.', 'is-warn');
+    } else {
+      gateMsg('الكود غلط. جرب تاني.', 'is-bad');
+    }
+    showGate();
+  }
+  function notEnabled() {
+    dropPin();
+    state.pin = '';
+    gateMsg('الشاشة لسه مش متشغلة. محتاجة حاجة واحدة تتعمل مرة واحدة على الكمبيوتر: تشغيل ملف phone_till_1.5.17.sql في سوبابيز. بعدها حط الكود من البرنامج.', 'is-warn');
+    $('gateHint').textContent = 'الملف جاي مع نسخة 1.5.17 من البرنامج. تشغيله مش بيمسح أي بيانات.';
+    showGate();
+  }
+  function offline() {
+    if (!state.data) {
+      gateMsg('مش قادر يوصل للسيرفر. اتأكد من النت وجرب تاني.', 'is-bad');
+      showGate();
+      return;
+    }
+    paintFresh(true);
+  }
+
+  /* ---------------- load ---------------- */
+  function load() {
+    if (!SB) {
+      gateMsg('الصفحة مش متظبطة: مفيش بيانات اتصال في config.js.', 'is-bad');
+      showGate();
+      return;
+    }
+    if (!state.pin || state.blocked || state.busy) return;
+    state.busy = true;
+    rpc('phone_state', { p_pin: state.pin }).then(function (res) {
+      state.busy = false;
+      if (res.status === 404) { notEnabled(); return; }
+      if (res.net || !res.status) { offline(); return; }
+      var d = first(res.data);
+      if (!d || d.ok !== true) { pinFailed(d && d.error); return; }
+      state.data = d;
+      state.lastOk = Date.now();
+      pruneWaiting(d);
+      showApp();
+      render();
+    });
+  }
+
+  function pruneWaiting(d) {
+    var live = {}, list = (d && d.devices) || [];
+    list.forEach(function (dev) {
+      if (dev.status === 'busy') live[waitKey(dev)] = 1;
+    });
+    var now = Date.now(), changed = false;
+    Object.keys(state.waiting).forEach(function (k) {
+      var w = state.waiting[k];
+      if (!live[k] || !w || now - (w.at || 0) > WAIT_MAX_MS) {
+        delete state.waiting[k];
+        changed = true;
+      }
+    });
+    if (changed) saveWaiting();
+  }
+  function waitKey(dev) {
+    return dev && dev.sess_id != null ? String(dev.sess_id) : 'dev:' + (dev && dev.id);
+  }
+
+  /* ---------------- render ---------------- */
+  function render() {
+    var d = state.data || {};
+    var list = d.devices || [];
+    var busy = [], free = [];
+    list.forEach(function (dev) { (dev.status === 'busy' ? busy : free).push(dev); });
+
+    $('statBusy').textContent = busy.length;
+    $('statFree').textContent = free.length;
+    $('statPending').textContent = Number(d.pending) || 0;
+
+    var wrap = $('busyList');
+    wrap.innerHTML = '';
+    state.durNodes = [];
+    busy.forEach(function (dev) { wrap.appendChild(devCard(dev)); });
+    show($('busyEmpty'), busy.length === 0);
+
+    var fw = $('freeList');
+    fw.innerHTML = '';
+    free.forEach(function (dev) { fw.appendChild(freeRow(dev)); });
+    $('freeHint').textContent = '';
+    show($('freePanel'), free.length > 0);
+
+    paintFresh(false);
+    paintClock();
+  }
+
+  function devCard(dev) {
+    var card = mk('div', 'dev');
+    var top = mk('div', 'dev__top');
+    top.appendChild(mk('span', 'dev__name', dev.name || ('جهاز ' + dev.id)));
+    if (dev.type) top.appendChild(mk('span', 'badge ' + (/ps5/i.test(dev.type) ? 'badge--ps5' : (/ps4/i.test(dev.type) ? 'badge--ps4' : '')), dev.type));
+    var w = state.waiting[waitKey(dev)];
+    if (w) {
+      var st = mk('span', 'state state--wait');
+      st.appendChild(mk('i'));
+      st.appendChild(document.createTextNode('اتقفل من هنا'));
+      top.appendChild(st);
+    } else {
+      var st2 = mk('span', 'state');
+      st2.appendChild(mk('i'));
+      st2.appendChild(mk('i'));
+      st2.appendChild(document.createTextNode('مشغول'));
+      top.appendChild(st2);
+    }
+    card.appendChild(top);
+
+    var lines = mk('div', 'dev__lines');
+    var l1 = mk('div');
+    l1.appendChild(document.createTextNode('النظام: '));
+    l1.appendChild(mk('b', null, dev.mode || '—'));
+    l1.appendChild(document.createTextNode(' — سعر الساعة: '));
+    l1.appendChild(mk('b', null, money(dev.rate)));
+    lines.appendChild(l1);
+
+    var l2 = mk('div');
+    l2.appendChild(document.createTextNode('بدأت: '));
+    var stAt = parseDate(dev.started_at);
+    l2.appendChild(mk('b', null, stAt ? clock(stAt) : '—'));
+    if (dev.user) {
+      l2.appendChild(document.createTextNode(' — '));
+      l2.appendChild(mk('b', null, dev.user));
+    }
+    lines.appendChild(l2);
+
+    var l3 = mk('div');
+    l3.appendChild(document.createTextNode('المدة: '));
+    var durNode = mk('b', null, durText(elapsed(dev)));
+    l3.appendChild(durNode);
+    lines.appendChild(l3);
+    state.durNodes.push({ node: durNode, dev: dev });
+
+    if (dev.busy_until) {
+      var bu = parseDate(dev.busy_until);
+      if (bu) {
+        var l4 = mk('div');
+        l4.appendChild(document.createTextNode('متفق لحد: '));
+        l4.appendChild(mk('b', null, clock(bu)));
+        lines.appendChild(l4);
+      }
+    }
+
+    var due = mk('div', 'dev__due');
+    due.appendChild(document.createTextNode('الحساب لحد دلوقتي: '));
+    due.appendChild(mk('b', null, money(dev.due)));
+    lines.appendChild(due);
+    card.appendChild(lines);
+
+    if (w) {
+      card.appendChild(mk('p', 'dev__warn', 'اتسجل من الشاشة دي ومستني الكمبيوتر يطبقه. متقفلوش تاني من هنا.'));
+    } else {
+      var dueAt = parseDate(dev.due_at);
+      if (dueAt && Date.now() - dueAt.getTime() > DUE_STALE_MS) {
+        card.appendChild(mk('p', 'dev__warn', 'البرنامج مش محدّث من ' + (ago(Date.now() - dueAt.getTime()) || 'شوية') + ' — المبلغ آخر حاجة وصلت.'));
+      }
+      var acts = mk('div', 'dev__actions');
+      var btn = mk('button', 'btn btn--red', 'إنهاء ودفع');
+      btn.type = 'button';
+      btn.addEventListener('click', function () { openSheet(dev); });
+      acts.appendChild(btn);
+      card.appendChild(acts);
+    }
+    return card;
+  }
+
+  function freeRow(dev) {
+    var row = mk('div', 'free');
+    row.appendChild(mk('span', 'dot'));
+    row.appendChild(mk('b', null, dev.name || ('جهاز ' + dev.id)));
+    row.appendChild(mk('small', null, dev.type || 'متاح'));
+    return row;
+  }
+
+  function paintFresh(isOff) {
+    var line = $('freshLine');
+    line.hidden = false;
+    if (isOff || !state.lastOk) {
+      line.className = 'fresh is-off';
+      line.textContent = 'مش قادر يوصل للسيرفر — بيعرض آخر حاجة معروفة';
+      $('clockSub').textContent = 'مش متصل';
+      return;
+    }
+    var age = Date.now() - state.lastOk;
+    if (age > STALE_MS) {
+      line.className = 'fresh is-stale';
+      line.textContent = 'آخر تحديث قبل ' + (ago(age) || 'شوية') + ' — بحاول تاني';
+    } else {
+      line.className = 'fresh';
+      line.textContent = 'محدّث من المحل • ' + clock(new Date(state.lastOk));
+    }
+    $('clockSub').textContent = 'تحديث ' + clock(new Date(state.lastOk));
+  }
+  function paintClock() { $('clockNow').textContent = clock(new Date()); }
+
+  /* ---------------- close sheet ---------------- */
+  function openSheet(dev) {
+    state.sheetDev = dev;
+    state.method = 'كاش';
+    var title = 'إنهاء جلسة ' + (dev.name || ('جهاز ' + dev.id));
+    if (dev.type) title += ' ' + dev.type;
+    if (dev.mode) title += ' (' + dev.mode + ')';
+    $('sheetTitle').textContent = title;
+    $('sheetMins').textContent = durText(elapsed(dev));
+    $('sheetDue').textContent = money(dev.due);
+    $('sheetTotal').textContent = money(dev.due);
+    $('custPhone').value = '';
+    $('paidInput').value = plain(dev.due);
+    $('splitCheck').checked = false;
+    $('splitInputs').hidden = true;
+    $('splitCash').value = '';
+    $('splitTransfer').value = '';
+    $('sheetErr').hidden = true;
+    $('confirmBtn').disabled = false;
+    var dueAt = parseDate(dev.due_at);
+    var stale = dueAt && Date.now() - dueAt.getTime() > DUE_STALE_MS;
+    $('sheetNote').hidden = !stale;
+    $('sheetNote').textContent = stale
+      ? 'البرنامج مش محدّث من ' + (ago(Date.now() - dueAt.getTime()) || 'شوية') + '. المبلغ ده آخر حاجة وصلت، والبرنامج بيراجع الحساب لما يستلم القفل.'
+      : '';
+    paintMethods();
+    show($('sheetWrap'), true);
+  }
+  function closeSheet() {
+    state.sheetDev = null;
+    show($('sheetWrap'), false);
+  }
+  function paintMethods() {
+    var chips = $('methodChips').children;
+    for (var i = 0; i < chips.length; i++) {
+      var on = chips[i].getAttribute('data-method') === state.method;
+      chips[i].className = 'chip' + (on ? ' is-on' : '');
+    }
+    var split = state.method === 'مقسوم';
+    show($('splitInputs'), split);
+    $('paidInput').disabled = split || state.method === 'آجل';
+    $('paidLabel').textContent = state.method === 'آجل'
+      ? 'المبلغ المتحصل (آجل = صفر)'
+      : (split ? 'الإجمالي (من الخانتين)' : 'المبلغ المتحصل');
+    if (state.method === 'آجل') $('paidInput').value = '0';
+    else if (split) $('paidInput').value = plain(splitTotal());
+    else if ($('paidInput').value === '0') $('paidInput').value = plain(state.sheetDev ? state.sheetDev.due : 0);
+  }
+  function splitTotal() {
+    var c = num($('splitCash').value), t = num($('splitTransfer').value);
+    return (isFinite(c) ? c : 0) + (isFinite(t) ? t : 0);
+  }
+
+  function confirmClose() {
+    var dev = state.sheetDev;
+    if (!dev || state.closing) return;
+    var method = state.method;
+    var paid;
+    if (method === 'آجل') paid = 0;
+    else if (method === 'مقسوم') paid = splitTotal();
+    else paid = num($('paidInput').value);
+
+    if (!isFinite(paid) || paid < 0) { sheetErr('اكتب مبلغ صح.'); return; }
+    if (method === 'مقسوم' && paid <= 0) { sheetErr('اكتب الكاش والتحويل.'); return; }
+
+    var phone = String($('custPhone').value || '').replace(/\s|-/g, '');
+    var notes = [];
+    if (phone) notes.push('موبايل: ' + phone);
+    if (method === 'مقسوم') {
+      var c = num($('splitCash').value), t = num($('splitTransfer').value);
+      notes.push('كاش ' + plain(isFinite(c) ? c : 0) + ' + تحويل ' + plain(isFinite(t) ? t : 0));
+    }
+
+    state.closing = true;
+    $('confirmBtn').disabled = true;
+    $('sheetErr').hidden = true;
+
+    rpc('phone_close', {
+      p_pin: state.pin,
+      p_client_id: uuid(),
+      p_device_id: String(dev.id),
+      p_sess_id: dev.sess_id == null ? null : Number(dev.sess_id),
+      p_closed_at: new Date().toISOString(),
+      p_total: Number(dev.due) || 0,
+      p_paid: paid,
+      p_method: method,
+      p_note: notes.length ? notes.join(' — ') : null
+    }).then(function (res) {
+      state.closing = false;
+      $('confirmBtn').disabled = false;
+      if (res.status === 404) { closeSheet(); notEnabled(); return; }
+      if (res.net || !res.status) { sheetErr('مفيش نت. القفل مش اتسجل — جرب تاني لما النت يرجع.'); return; }
+      var d = first(res.data);
+      if (!d || d.ok !== true) {
+        var e = d && d.error;
+        if (e === 'bad' || e === 'locked' || e === 'none') { closeSheet(); pinFailed(e); return; }
+        sheetErr('مقدرناش نسجل القفل. جرب تاني.');
+        return;
+      }
+      state.waiting[waitKey(dev)] = { at: Date.now(), device: dev.name || String(dev.id), total: Number(dev.due) || 0, paid: paid };
+      saveWaiting();
+      closeSheet();
+      showDone(dev, paid, method, d.dup === true);
+      load();
+    });
+  }
+  function sheetErr(t) { var n = $('sheetErr'); n.textContent = t; n.hidden = false; }
+
+  function showDone(dev, paid, method, dup) {
+    $('doneTitle').textContent = dup ? 'كان متسجل خلاص' : 'اتسجل';
+    $('doneSub').textContent = dup
+      ? 'القفل ده كان اتسجل قبل كده، مش هيتحسب مرتين.'
+      : 'هيوصل للكمبيوتر أول ما يرجع ويطبقه على الجلسة.';
+    $('doneDevice').textContent = (dev.name || ('جهاز ' + dev.id)) + (dev.type ? ' — ' + dev.type : '');
+    $('donePaid').textContent = money(paid) + (method ? ' • ' + method : '');
+    paintDonePending();
+    show($('doneWrap'), true);
+  }
+  function paintDonePending() {
+    var n = Object.keys(state.waiting).length;
+    var srv = state.data ? Number(state.data.pending) : 0;
+    var count = Math.max(n, srv || 0);
+    $('donePending').textContent = count
+      ? 'فيه ' + count + ' قفل مستني الكمبيوتر. لو الكمبيوتر مقفول، هيتطبق أول ما يفتح.'
+      : 'الكمبيوتر محدّث — مفيش حاجة مستنية.';
+  }
+
+  /* ---------------- timers ---------------- */
+  function startPoll() {
+    stopPoll();
+    state.poll = setInterval(function () {
+      if (document.hidden) return;
+      load();
+    }, REFRESH_MS);
+  }
+  function stopPoll() {
+    if (state.poll) { clearInterval(state.poll); state.poll = null; }
+  }
+  function startTick() {
+    if (state.tick) return;
+    state.tick = setInterval(function () {
+      if (document.hidden) return;
+      paintClock();
+      state.durNodes.forEach(function (it) { it.node.textContent = durText(elapsed(it.dev)); });
+      if (state.lastOk) paintFresh(false);
+    }, 15000);
+  }
+
+  /* ---------------- bind ---------------- */
+  function bind() {
+    $('pinForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = String($('pinInput').value || '').replace(/\D/g, '');
+      if (!/^\d{4,8}$/.test(v)) {
+        gateMsg('الكود من 4 لـ 8 أرقام.', 'is-bad');
+        return;
+      }
+      state.pin = v;
+      savePin(v);
+      state.blocked = false;
+      gateMsg('بيدخل…');
+      load();
+    });
+
+    $('pinChange').addEventListener('click', function () {
+      dropPin();
+      state.pin = '';
+      state.data = null;
+      gateMsg('اكتب الكود الجديد.');
+      showGate();
+    });
+
+    $('methodChips').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-method]') : null;
+      if (!b) return;
+      state.method = b.getAttribute('data-method');
+      paintMethods();
+    });
+    $('splitCheck').addEventListener('change', function () {
+      var on = $('splitCheck').checked;
+      state.method = on ? 'مقسوم' : 'كاش';
+      paintMethods();
+    });
+    ['splitCash', 'splitTransfer'].forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        if (state.method === 'مقسوم') $('paidInput').value = plain(splitTotal());
+      });
+    });
+
+    $('confirmBtn').addEventListener('click', confirmClose);
+    $('cancelBtn').addEventListener('click', closeSheet);
+    $('sheetWrap').addEventListener('click', function (e) {
+      if (e.target.getAttribute && e.target.getAttribute('data-cancel')) closeSheet();
+    });
+    $('doneBtn').addEventListener('click', function () { show($('doneWrap'), false); });
+    $('freshLine').addEventListener('click', function () { if (!state.blocked) load(); });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && !state.blocked) load();
+    });
+  }
+
+  /* ---------------- boot ---------------- */
+  function boot() {
+    var name = shop.name || 'EURO';
+    $('shopName').textContent = name;
+    $('gateShop').textContent = name;
+    state.pin = readPin();
+    state.waiting = readWaiting();
+    bind();
+    startTick();
+    if (state.pin) load(); else { gateMsg('الكود اللي متحط في البرنامج على الكمبيوتر.'); showGate(); }
+  }
+
+  boot();
+})();
