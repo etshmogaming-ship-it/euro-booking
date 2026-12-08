@@ -14,6 +14,8 @@ window.EURO_SHOP = {
      أول مصدر في الترتيب عنده بيانات حديثة هو اللي بيتعرض. */
   sources: ["shop", "home"],
   sourceFreshMinutes: 10,
+  /* بعد كام دقيقة من غير تحديث من المحل نقفل الحجز ونحوّله على واتساب */
+  staleBlockMinutes: 3,
 
   shop: {
     name: "EURO",                          // اسم المحل
