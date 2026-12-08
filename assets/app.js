@@ -143,7 +143,7 @@
           '<span class="dev__name">' + esc(d.name) + '</span>' +
           '<span class="dev__state">' + (d.available === false ? 'مشغول' : 'متاح') + '</span>' +
         '</span>' +
-        '<span class="dev__note">' + esc((d.type ? d.type + ' • ' : '') + (d.note || '')) + '</span>' +
+        '<span class="dev__note">' + esc([d.type, d.note].filter(Boolean).join(' • ')) + '</span>' +
         '<span class="dev__prices">' +
           '<span><b>' + rate(d, 'single') + '</b> فردي</span>' +
           '<span><b>' + rate(d, 'multi') + '</b> مالتي</span>' +
