@@ -623,7 +623,9 @@
       book_time: b.bookTime,
       duration_h: b.duration,
       total: b.total,
-      source: live.source || 'config'
+      /* الحجز بيتسجل باسم الصفحة نفسها مش باسم مصدر الأجهزة المعروضة،
+         عشان البرنامج ميعتبرهوش حجز تجربة مهما كان مصدر الأجهزة */
+      source: 'shop'
     };
     return withTimeout(fetch(sbBase() + 'bookings', {
       method: 'POST',
