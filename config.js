@@ -4,6 +4,12 @@
    ============================================================ */
 window.EURO_SHOP = {
 
+  /* سوبابيز — بيانات الاتصال بس. المفتاح ده public ومش سر. */
+  supabase: {
+    url: "https://myvniguaxrqefbgyugeo.supabase.co",
+    anonKey: "sb_publishable_BMWXiQczvB8O2nm62vYW5w_ONAXHces"
+  },
+
   shop: {
     name: "EURO",                          // اسم المحل
     area: "مدينة نصر، القاهرة",             // المنطقة اللي بتظهر تحت الاسم
@@ -19,7 +25,8 @@ window.EURO_SHOP = {
     closedDays: []                         // أيام القفل: 0 = الأحد، 1 = الاتنين ... 6 = السبت
   },
 
-  /* سعر الساعة لكل جهاز: فردي = دراع واحد، مالتي = أكتر من دراع */
+  /* نسخة احتياطية — بتتستخدم لو السيرفر مش راد.
+     سعر الساعة لكل جهاز: فردي = دراع واحد، مالتي = أكتر من دراع */
   devices: [
     { id: "1", name: "جهاز 1", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
     { id: "2", name: "جهاز 2", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
