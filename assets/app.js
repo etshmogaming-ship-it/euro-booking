@@ -565,8 +565,21 @@
   }
   function validPhone(p) { return /^01[0125]\d{8}$/.test(p); }
 
+  /* كود الحجز: 6 حروف/أرقام عشوائية من أبجدية من غير الحروف والأرقام اللي بتتلخبط
+     في الكلام أو الكتابة (مفيش O ولا 0 ولا I ولا 1). 32 أس 6 احتمال، يعني التصادم
+     في يوم شغل عادي مستحيل عمليًا. */
+  var REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   function refCode() {
-    return Date.now().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4);
+    var out = '', buf = null, i, n;
+    try {
+      buf = new Uint8Array(6);
+      (window.crypto || window.msCrypto).getRandomValues(buf);
+    } catch (e) { buf = null; }
+    for (i = 0; i < 6; i++) {
+      n = buf ? buf[i] : Math.floor(Math.random() * 256);
+      out += REF_ALPHABET.charAt(n % REF_ALPHABET.length);
+    }
+    return out;
   }
 
   function collect() {
