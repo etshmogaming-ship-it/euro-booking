@@ -7,6 +7,7 @@
 
   var PIN_KEY = 'euro_till_pin';
   var WAIT_KEY = 'euro_till_waiting';
+  var START_KEY = 'euro_till_starts';
   var REFRESH_MS = 20000;     /* البرنامج بيحدّث كل 30 ثانية، والصفحة بتسأل كل 20 */
   var STALE_MS = 75000;
   var DUE_STALE_MS = 180000;
@@ -22,6 +23,11 @@
     sheetDev: null,
     method: 'كاش',
     waiting: {},          /* sess_id -> { at, device, total, paid } */
+    starts: {},           /* device_id -> { at, name, mode } */
+    startDev: null,
+    startMode: 'فردي',
+    startPlan: '',
+    starting: false,
     durNodes: [],
     poll: null,
     tick: null
@@ -45,6 +51,12 @@
   }
   function saveWaiting() {
     try { localStorage.setItem(WAIT_KEY, JSON.stringify(state.waiting)); } catch (e) {}
+  }
+  function readStarts() {
+    try { return JSON.parse(localStorage.getItem(START_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveStarts() {
+    try { localStorage.setItem(START_KEY, JSON.stringify(state.starts)); } catch (e) {}
   }
 
   /* ---------------- formatting ---------------- */
@@ -207,6 +219,7 @@
       state.data = d;
       state.lastOk = Date.now();
       pruneWaiting(d);
+      pruneStarts(d);
       showApp();
       render();
     });
@@ -227,6 +240,15 @@
     });
     if (changed) saveWaiting();
   }
+  function pruneStarts(d) {
+    var list = (d && d.devices) || [], busy = {}, now = Date.now(), changed = false;
+    list.forEach(function (dev) { if (dev.status === 'busy') busy[String(dev.id)] = 1; });
+    Object.keys(state.starts).forEach(function (id) {
+      var st = state.starts[id];
+      if (busy[id] || !st || now - (st.at || 0) > WAIT_MAX_MS) { delete state.starts[id]; changed = true; }
+    });
+    if (changed) saveStarts();
+  }
   function waitKey(dev) {
     return dev && dev.sess_id != null ? String(dev.sess_id) : 'dev:' + (dev && dev.id);
   }
@@ -240,7 +262,9 @@
 
     $('statBusy').textContent = busy.length;
     $('statFree').textContent = free.length;
-    $('statPending').textContent = Number(d.pending) || 0;
+    var localCloses = Object.keys(state.waiting).length;
+    var localStarts = Object.keys(state.starts).length;
+    $('statPending').textContent = Math.max(localCloses, Number(d.pending) || 0) + localStarts;
 
     var wrap = $('busyList');
     wrap.innerHTML = '';
@@ -338,9 +362,21 @@
 
   function freeRow(dev) {
     var row = mk('div', 'free');
-    row.appendChild(mk('span', 'dot'));
-    row.appendChild(mk('b', null, dev.name || ('جهاز ' + dev.id)));
-    row.appendChild(mk('small', null, dev.type || 'متاح'));
+    var main = mk('div', 'free__main');
+    main.appendChild(mk('span', 'dot'));
+    main.appendChild(mk('b', null, dev.name || ('جهاز ' + dev.id)));
+    if (dev.type) main.appendChild(mk('small', null, dev.type));
+    row.appendChild(main);
+
+    if (state.starts[String(dev.id)]) {
+      row.className = 'free is-wait';
+      row.appendChild(mk('small', 'free__wait', 'مستني الكمبيوتر'));
+      return row;
+    }
+    var b = mk('button', 'btn btn--blue', 'تشغيل');
+    b.type = 'button';
+    b.addEventListener('click', function () { openStart(dev); });
+    row.appendChild(b);
     return row;
   }
 
@@ -478,18 +514,110 @@
     $('doneSub').textContent = dup
       ? 'القفل ده كان اتسجل قبل كده، مش هيتحسب مرتين.'
       : 'هيوصل للكمبيوتر أول ما يرجع ويطبقه على الجلسة.';
-    $('doneDevice').textContent = (dev.name || ('جهاز ' + dev.id)) + (dev.type ? ' — ' + dev.type : '');
-    $('donePaid').textContent = money(paid) + (method ? ' • ' + method : '');
+    $('doneK1').textContent = 'الجهاز';
+    $('doneK2').textContent = 'المتحصل';
+    $('doneV1').textContent = (dev.name || ('جهاز ' + dev.id)) + (dev.type ? ' — ' + dev.type : '');
+    $('doneV2').textContent = money(paid) + (method ? ' • ' + method : '');
     paintDonePending();
     show($('doneWrap'), true);
   }
+  function showDoneStart(dev, mode, name, dup) {
+    $('doneTitle').textContent = dup ? 'الجهاز كان بيتشغّل خلاص' : 'الجهاز بيتشغّل';
+    $('doneSub').textContent = dup
+      ? 'أمر التشغيل ده كان اتسجل قبل كده، مش هيتنفذ مرتين.'
+      : 'هيوصل للكمبيوتر أول ما يرجع ويبدأ الجلسة.';
+    $('doneK1').textContent = 'الجهاز';
+    $('doneK2').textContent = 'الوضع';
+    $('doneV1').textContent = (dev.name || ('جهاز ' + dev.id)) + (dev.type ? ' — ' + dev.type : '');
+    $('doneV2').textContent = mode + (name ? ' — ' + name : '');
+    paintDonePending();
+    show($('doneWrap'), true);
+  }
+  function countTxt(n) {
+    if (n === 1) return 'حاجة واحدة';
+    if (n === 2) return 'حاجتين';
+    if (n <= 10) return n + ' حاجات';
+    return n + ' حاجة';
+  }
   function paintDonePending() {
-    var n = Object.keys(state.waiting).length;
-    var srv = state.data ? Number(state.data.pending) : 0;
-    var count = Math.max(n, srv || 0);
+    var n = Math.max(Object.keys(state.waiting).length, state.data ? Number(state.data.pending) || 0 : 0);
+    var count = n + Object.keys(state.starts).length;
     $('donePending').textContent = count
-      ? 'فيه ' + count + ' قفل مستني الكمبيوتر. لو الكمبيوتر مقفول، هيتطبق أول ما يفتح.'
+      ? 'فيه ' + countTxt(count) + ' مستنية الكمبيوتر. لو الكمبيوتر مقفول، هتتنفذ أول ما يفتح.'
       : 'الكمبيوتر محدّث — مفيش حاجة مستنية.';
+  }
+
+  /* ---------------- start sheet ---------------- */
+  function openStart(dev) {
+    state.startDev = dev;
+    state.startMode = 'فردي';
+    state.startPlan = '';
+    var title = 'تشغيل ' + (dev.name || ('جهاز ' + dev.id));
+    if (dev.type) title += ' ' + dev.type;
+    $('startTitle').textContent = title;
+    $('startName').value = '';
+    $('startErr').hidden = true;
+    $('startConfirm').disabled = false;
+    paintStartChips();
+    show($('startWrap'), true);
+    try { $('startName').focus(); } catch (e) {}
+  }
+  function closeStart() {
+    state.startDev = null;
+    show($('startWrap'), false);
+  }
+  function paintStartChips() {
+    var m = $('startModeChips').children;
+    for (var i = 0; i < m.length; i++) {
+      m[i].className = 'chip' + (m[i].getAttribute('data-mode') === state.startMode ? ' is-on' : '');
+    }
+    var p = $('planChips').children;
+    for (var j = 0; j < p.length; j++) {
+      p[j].className = 'chip' + (p[j].getAttribute('data-plan') === String(state.startPlan) ? ' is-on' : '');
+    }
+  }
+  function startErr(t) { var n = $('startErr'); n.textContent = t; n.hidden = false; }
+
+  function confirmStart() {
+    var dev = state.startDev;
+    if (!dev || state.starting) return;
+    var name = String($('startName').value || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2) { startErr('اكتب اسم العميل.'); return; }
+    var plan = state.startPlan === '' ? null : Number(state.startPlan);
+
+    state.starting = true;
+    $('startConfirm').disabled = true;
+    $('startErr').hidden = true;
+
+    rpc('phone_start', {
+      p_pin: state.pin,
+      p_client_id: uuid(),
+      p_device_id: String(dev.id),
+      p_mode: state.startMode,
+      p_user_name: name,
+      p_plan_min: plan,
+      p_started_at: new Date().toISOString()
+    }).then(function (res) {
+      state.starting = false;
+      $('startConfirm').disabled = false;
+      if (res.status === 404) {
+        startErr('التشغيل من الموبايل لسه مش متفعّل على السيرفر. محتاج ملف الـ SQL الجديد يتشغّل الأول (مرة واحدة).');
+        return;
+      }
+      if (res.net || !res.status) { startErr('مفيش نت. مفيش حاجة اتسجلت — جرب تاني لما النت يرجع.'); return; }
+      var d = first(res.data);
+      if (!d || d.ok !== true) {
+        var e = d && d.error;
+        if (e === 'bad' || e === 'locked' || e === 'none') { closeStart(); pinFailed(e); return; }
+        startErr('مقدرناش نسجل التشغيل. جرب تاني.');
+        return;
+      }
+      state.starts[String(dev.id)] = { at: Date.now(), name: name, mode: state.startMode };
+      saveStarts();
+      closeStart();
+      showDoneStart(dev, state.startMode, name, d.dup === true);
+      load();
+    });
   }
 
   /* ---------------- timers ---------------- */
@@ -554,6 +682,24 @@
       });
     });
 
+    $('startModeChips').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-mode]') : null;
+      if (!b) return;
+      state.startMode = b.getAttribute('data-mode');
+      paintStartChips();
+    });
+    $('planChips').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-plan]') : null;
+      if (!b) return;
+      state.startPlan = b.getAttribute('data-plan') || '';
+      paintStartChips();
+    });
+    $('startConfirm').addEventListener('click', confirmStart);
+    $('startCancel').addEventListener('click', closeStart);
+    $('startWrap').addEventListener('click', function (e) {
+      if (e.target.getAttribute && e.target.getAttribute('data-cancel-start')) closeStart();
+    });
+
     $('confirmBtn').addEventListener('click', confirmClose);
     $('cancelBtn').addEventListener('click', closeSheet);
     $('sheetWrap').addEventListener('click', function (e) {
@@ -574,6 +720,7 @@
     $('gateShop').textContent = name;
     state.pin = readPin();
     state.waiting = readWaiting();
+    state.starts = readStarts();
     bind();
     startTick();
     if (state.pin) load(); else { gateMsg('الكود اللي متحط في البرنامج على الكمبيوتر.'); showGate(); }
