@@ -98,6 +98,19 @@ body::before{
 .fresh.is-stale{color:#e3b98f}
 .fresh.is-stale::before{background:#e5a04d; box-shadow:none}
 
+/* ---------- blocked state (data too old) ---------- */
+.blocknote{
+  display:flex; flex-direction:column; gap:9px;
+  padding:16px 16px 14px; border-radius:var(--radius);
+  background:linear-gradient(180deg, rgba(229,160,77,.16), rgba(229,160,77,.06));
+  border:1px solid rgba(229,160,77,.4);
+  box-shadow:0 10px 26px rgba(10,14,24,.35);
+}
+.blocknote[hidden]{display:none}
+.blocknote strong{font-size:16.5px; font-weight:800; color:#ffd9a8}
+.blocknote p{margin:0; font-size:13px; line-height:1.7; color:#e9d6bf}
+.blocknote .btn{margin-top:2px}
+
 /* ---------- layout ---------- */
 main{max-width:640px; margin:0 auto; padding:0 14px}
 .section{margin-top:24px}
