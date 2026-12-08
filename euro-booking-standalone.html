@@ -4,8 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#202737">
-<title>حجز جهاز — يورو جيمنج</title>
+<title>حجز جهاز — EURO</title>
 <meta name="description" content="اختار الجهاز والوقت وسيب اسمك ورقمك، والمحل يأكدلك الحجز في دقايق.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="حجز جهاز — EURO">
+<meta property="og:description" content="اختار الجهاز والوقت وسيب اسمك ورقمك، والمحل يأكدلك الحجز في دقايق.">
+<meta property="og:image" content="https://etshmogaming-ship-it.github.io/euro-booking/assets/preview.jpg">
+<meta property="og:url" content="https://etshmogaming-ship-it.github.io/euro-booking/">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{
   font-family:'Cairo';
@@ -423,7 +429,7 @@ window.EURO_SHOP = {
     closedDays: []                         // أيام القفل: 0 = الأحد، 1 = الاتنين ... 6 = السبت
   },
 
-  /* سعر الساعة لكل جهاز: فردي = دراع واحد، مالي = أكتر من دراع */
+  /* سعر الساعة لكل جهاز: فردي = دراع واحد، مالتي = أكتر من دراع */
   devices: [
     { id: "1", name: "جهاز 1", type: "PS5", note: "شاشة 55 • دراعين", single: 30, multi: 50, available: true },
     { id: "2", name: "جهاز 2", type: "PS5", note: "شاشة 55 • دراعين", single: 30, multi: 50, available: true },
@@ -523,7 +529,7 @@ window.EURO_SHOP = {
     return Number(v) || 0;
   }
   function durLabel(h) { return h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات'; }
-  function playLabel(p) { return p === 'multi' ? 'مالي' : 'فردي'; }
+  function playLabel(p) { return p === 'multi' ? 'مالتي' : 'فردي'; }
 
   /* ---------- header ---------- */
   function paintShop() {
@@ -574,7 +580,7 @@ window.EURO_SHOP = {
         '<span class="dev__note">' + esc((d.type ? d.type + ' • ' : '') + (d.note || '')) + '</span>' +
         '<span class="dev__prices">' +
           '<span><b>' + rate(d, 'single') + '</b> فردي</span>' +
-          '<span><b>' + rate(d, 'multi') + '</b> مالي</span>' +
+          '<span><b>' + rate(d, 'multi') + '</b> مالتي</span>' +
         '</span>';
       b.addEventListener('click', function () {
         if (d.available === false) return;
@@ -669,7 +675,7 @@ window.EURO_SHOP = {
     var wrap = $('playChips');
     var d = device(state.deviceId);
     wrap.innerHTML = '';
-    [['single', 'فردي'], ['multi', 'مالي']].forEach(function (pair) {
+    [['single', 'فردي'], ['multi', 'مالتي']].forEach(function (pair) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip' + (state.play === pair[0] ? ' is-on' : '');
