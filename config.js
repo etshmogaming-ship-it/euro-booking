@@ -10,6 +10,11 @@ window.EURO_SHOP = {
     anonKey: "sb_publishable_BMWXiQczvB8O2nm62vYW5w_ONAXHces"
   },
 
+  /* مصدر حالة الأجهزة: البرنامج بيكتب صفوف لكل مصدر (المحل أو البيت).
+     أول مصدر في الترتيب عنده بيانات حديثة هو اللي بيتعرض. */
+  sources: ["shop", "home"],
+  sourceFreshMinutes: 10,
+
   shop: {
     name: "EURO",                          // اسم المحل
     area: "مدينة نصر، القاهرة",             // المنطقة اللي بتظهر تحت الاسم
