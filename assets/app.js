@@ -423,6 +423,9 @@
      وصلت من المحل خالص، الصفحة بتفضل شغالة من config زي ما هي. */
   function isStaleBlocked() {
     if (!SB || !live.rows || !live.dataAt) return false;
+    /* بره مواعيد العمل، «مقفول دلوقتي» بتاخد الأولوية على تنبيه «الأجهزة مش محدثة»،
+       عشان العميل ميشوفش المحل كأنه بايظ بدل ما يكون مقفول. جوه المواعيد التنبيه زي ما هو. */
+    if (!isOpenNow()) return false;
     return Date.now() - live.dataAt > BLOCK_MS;
   }
 
