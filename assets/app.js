@@ -550,7 +550,8 @@
       book_date: b.bookDate,
       book_time: b.bookTime,
       duration_h: b.duration,
-      total: b.total
+      total: b.total,
+      source: live.source || 'config'
     };
     return withTimeout(fetch(sbBase() + 'bookings', {
       method: 'POST',
