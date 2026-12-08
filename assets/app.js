@@ -582,10 +582,20 @@
     return out;
   }
 
+  /* تاريخ الموعد بيتحسب من وقت الموعد نفسه مش من وقت ما العميل دوس.
+     المواعيد بعد نص الليل (زي 1 ص والمحل فاتح لـ 7 ص) بترجع اليوم اللي بعده. */
+  function slotDate() {
+    if (state.slot === null) return null;
+    var t = dayStart(state.day);
+    t.setMinutes(t.getMinutes() + state.slot);
+    return t;
+  }
+
   function collect() {
     var d = device(state.deviceId);
     var name = $('custName').value.trim().replace(/\s+/g, ' ');
     var phone = normalizePhone($('custPhone').value);
+    var sd = slotDate();
     return {
       device: d,
       name: name,
@@ -593,7 +603,7 @@
       day: dayLabel(state.day),
       date: dayDate(state.day),
       time: state.slot === null ? '' : fmtTime(state.slot),
-      bookDate: ymd(dayStart(state.day)),
+      bookDate: sd ? ymd(sd) : ymd(dayStart(state.day)),
       bookTime: state.slot === null ? '' : hhmm(state.slot),
       play: playLabel(state.play),
       duration: state.duration,
