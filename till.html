@@ -148,44 +148,6 @@
   </div>
 </div>
 
-<!-- ======================= START SHEET ======================= -->
-<div class="sheet-wrap" id="startWrap" hidden>
-  <div class="sheet-backdrop" data-cancel-start="1"></div>
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="startTitle">
-    <h2 class="sheet__title" id="startTitle">تشغيل جهاز</h2>
-
-    <div class="field">
-      <span>الوضع</span>
-      <div class="chips chips--2" id="startModeChips" role="group" aria-label="الوضع">
-        <button type="button" class="chip is-on" data-mode="فردي">فردي</button>
-        <button type="button" class="chip" data-mode="مالتي">مالتي</button>
-      </div>
-    </div>
-
-    <label class="field">
-      <span>اسم العميل</span>
-      <input id="startName" type="text" autocomplete="off" maxlength="40" placeholder="مثلاً محمد">
-    </label>
-
-    <div class="field">
-      <span>متفق على مدة؟ (اختياري)</span>
-      <div class="chips chips--4" id="planChips" role="group" aria-label="المدة المتفق عليها">
-        <button type="button" class="chip is-on" data-plan="">مفتوح</button>
-        <button type="button" class="chip" data-plan="60">ساعة</button>
-        <button type="button" class="chip" data-plan="120">ساعتين</button>
-        <button type="button" class="chip" data-plan="180">3 ساعات</button>
-      </div>
-    </div>
-
-    <p class="sheet__err" id="startErr" hidden></p>
-
-    <div class="sheet__actions">
-      <button type="button" class="btn btn--green" id="startConfirm">تشغيل</button>
-      <button type="button" class="btn btn--ghost" id="startCancel">إلغاء</button>
-    </div>
-  </div>
-</div>
-
 <!-- ======================= DONE ======================= -->
 <div class="sheet-wrap" id="doneWrap" hidden>
   <div class="sheet-backdrop"></div>
@@ -193,8 +155,8 @@
     <div class="done__mark" aria-hidden="true">✓</div>
     <h2 id="doneTitle">اتسجل</h2>
     <p class="done__sub" id="doneSub">هيوصل للكمبيوتر أول ما يرجع.</p>
-    <div class="kv"><span id="doneK1">الجهاز</span><b id="doneV1">—</b></div>
-    <div class="kv"><span id="doneK2">المتحصل</span><b id="doneV2">—</b></div>
+    <div class="kv"><span>الجهاز</span><b id="doneDevice">—</b></div>
+    <div class="kv"><span>المتحصل</span><b id="donePaid">—</b></div>
     <p class="done__pending" id="donePending"></p>
     <button type="button" class="btn btn--blue" id="doneBtn">تمام</button>
   </div>
