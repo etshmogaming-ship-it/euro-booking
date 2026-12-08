@@ -35,16 +35,26 @@ window.EURO_SHOP = {
   },
 
   /* نسخة احتياطية — بتتستخدم لو السيرفر مش راد.
-     سعر الساعة لكل جهاز: فردي = دراع واحد، مالتي = أكتر من دراع */
+     سعر الساعة لكل جهاز: فردي = دراع واحد، مالتي = أكتر من دراع.
+     الأسعار هنا لازم تطابق «أسعار الساعة» في البرنامج، لأن الصفحة بتقرا من
+     جدول devices طول ما البرنامج شغال، وبترجع للملف ده بس لما السيرفر يقع. */
   devices: [
-    { id: "1", name: "جهاز 1", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
-    { id: "2", name: "جهاز 2", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
-    { id: "3", name: "جهاز 3", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
-    { id: "4", name: "جهاز 4", type: "PS5", note: "شاشة 55 • دراعين", single: 80, multi: 100, available: true },
-    { id: "5", name: "جهاز 5", type: "PS5", note: "شاشة 43 • دراعين", single: 80, multi: 100, available: true },
-    { id: "6", name: "جهاز 6", type: "PS5", note: "شاشة 43 • دراعين", single: 80, multi: 100, available: true },
-    { id: "7", name: "جهاز 7", type: "PS5", note: "شاشة 43 • دراعين", single: 80, multi: 100, available: true },
-    { id: "8", name: "جهاز 8", type: "PS5", note: "شاشة 43 • دراعين", single: 80, multi: 100, available: true }
+    { id: "1", name: "جهاز 1", type: "PS5", note: "شاشة 55 • دراعين", single: 70, multi: 80, available: true },
+    { id: "2", name: "جهاز 2", type: "PS5", note: "شاشة 55 • دراعين", single: 70, multi: 80, available: true },
+    { id: "3", name: "جهاز 3", type: "PS5", note: "شاشة 55 • دراعين", single: 70, multi: 80, available: true },
+    { id: "4", name: "جهاز 4", type: "PS5", note: "شاشة 55 • دراعين", single: 70, multi: 80, available: true },
+    { id: "5", name: "جهاز 5", type: "PS5", note: "شاشة 43 • دراعين", single: 70, multi: 80, available: true },
+    { id: "6", name: "جهاز 6", type: "PS5", note: "شاشة 43 • دراعين", single: 70, multi: 80, available: true },
+    { id: "7", name: "جهاز 7", type: "PS5", note: "شاشة 43 • دراعين", single: 70, multi: 80, available: true },
+    { id: "8", name: "جهاز 8", type: "PS5", note: "شاشة 43 • دراعين", single: 70, multi: 80, available: true },
+    { id: "9", name: "جهاز 9", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "10", name: "جهاز 10", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "11", name: "جهاز 11", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "12", name: "جهاز 12", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "13", name: "جهاز 13", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "14", name: "جهاز 14", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "15", name: "جهاز 15", type: "PS4", note: "", single: 50, multi: 60, available: true },
+    { id: "16", name: "جهاز 16", type: "PS4", note: "", single: 50, multi: 60, available: true }
   ],
 
   booking: {
