@@ -288,6 +288,7 @@
   var live = { source: null, dataAt: null, rows: false, busy: false, timer: null, clock: null };
   var REFRESH_MS = 45000;
   var STALE_MS = 90000;   /* دقيقة ونص */
+  var BLOCK_MS = (Number(S.staleBlockMinutes) || 3) * 60000;
 
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function hhmm(mins) {
@@ -414,6 +415,77 @@
     }
     el.classList.toggle('is-stale', stale);
     el.textContent = text;
+    paintBlock();
+  }
+
+  /* لو البيانات اللي معروضة بقت أقدم من staleBlockMinutes بنقفل الحجز،
+     عشان ما نحجزش جهاز مشغول. من غير supabase أو من غير أي بيانات
+     وصلت من المحل خالص، الصفحة بتفضل شغالة من config زي ما هي. */
+  function isStaleBlocked() {
+    if (!SB || !live.rows || !live.dataAt) return false;
+    return Date.now() - live.dataAt > BLOCK_MS;
+  }
+
+  function ensureBlockCard() {
+    var el = $('devBlock');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'devBlock';
+    el.className = 'blocknote';
+    el.hidden = true;
+    document.getElementById('devices').appendChild(el);
+    return el;
+  }
+
+  function paintBlock() {
+    var blocked = isStaleBlocked();
+    var card = ensureBlockCard();
+    var bar = $('stickyBar');
+    var barBtn = bar ? bar.querySelector('a.btn') : null;
+
+    $('deviceList').hidden = blocked;
+    $('book').hidden = blocked;
+    card.hidden = !blocked;
+
+    if (blocked) {
+      var age = agoLabel(Date.now() - live.dataAt);
+      card.innerHTML = '';
+      var h = document.createElement('strong');
+      h.textContent = 'حالة الأجهزة مش محدثة';
+      var p = document.createElement('p');
+      p.textContent = 'آخر تحديث من المحل كان قبل ' + (age || 'شوية') +
+        '. عشان ما نحجزش جهاز مشغول، كلمنا على واتساب ونقولك إيه الفاضي دلوقتي.';
+      var wa = document.createElement('a');
+      wa.className = 'btn btn--wa';
+      wa.href = waLink('عايز أحجز — إيه الأجهزة الفاضية دلوقتي؟');
+      wa.target = '_blank';
+      wa.rel = 'noopener';
+      wa.textContent = 'واتساب المحل' + (shop.phone ? ' — ' + shop.phone : '');
+      card.appendChild(h);
+      card.appendChild(p);
+      card.appendChild(wa);
+      if (shop.phone) {
+        var call = document.createElement('a');
+        call.className = 'btn btn--ghost';
+        call.href = 'tel:' + String(shop.phone).replace(/\s/g, '');
+        call.textContent = 'كلم المحل';
+        card.appendChild(call);
+      }
+    }
+
+    if (barBtn) {
+      if (blocked) {
+        barBtn.href = waLink('عايز أحجز — إيه الأجهزة الفاضية دلوقتي؟');
+        barBtn.target = '_blank';
+        barBtn.rel = 'noopener';
+        barBtn.textContent = 'كلم المحل';
+      } else {
+        barBtn.href = '#book';
+        barBtn.removeAttribute('target');
+        barBtn.removeAttribute('rel');
+        barBtn.textContent = 'احجز دلوقتي';
+      }
+    }
   }
 
   function repaintAll() {
@@ -600,6 +672,7 @@
 
   $('bookForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (isStaleBlocked()) { showError('حالة الأجهزة مش محدثة دلوقتي — كلم المحل على واتساب.'); return; }
     if (!state.deviceId) { showError('اختار الجهاز الأول.'); return; }
     if (state.slot === null) { showError('اختار الساعة اللي تناسبك.'); return; }
     var b = collect();
@@ -637,6 +710,7 @@
     $('stickyBar').classList.remove('is-hidden');
     state.slot = null;
     paintSlots(); paintTotal();
+    paintBlock();
     document.getElementById('book').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
