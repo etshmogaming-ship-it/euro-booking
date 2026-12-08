@@ -76,7 +76,7 @@
     return Number(v) || 0;
   }
   function durLabel(h) { return h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات'; }
-  function playLabel(p) { return p === 'multi' ? 'مالي' : 'فردي'; }
+  function playLabel(p) { return p === 'multi' ? 'مالتي' : 'فردي'; }
 
   /* ---------- header ---------- */
   function paintShop() {
@@ -127,7 +127,7 @@
         '<span class="dev__note">' + esc((d.type ? d.type + ' • ' : '') + (d.note || '')) + '</span>' +
         '<span class="dev__prices">' +
           '<span><b>' + rate(d, 'single') + '</b> فردي</span>' +
-          '<span><b>' + rate(d, 'multi') + '</b> مالي</span>' +
+          '<span><b>' + rate(d, 'multi') + '</b> مالتي</span>' +
         '</span>';
       b.addEventListener('click', function () {
         if (d.available === false) return;
@@ -222,7 +222,7 @@
     var wrap = $('playChips');
     var d = device(state.deviceId);
     wrap.innerHTML = '';
-    [['single', 'فردي'], ['multi', 'مالي']].forEach(function (pair) {
+    [['single', 'فردي'], ['multi', 'مالتي']].forEach(function (pair) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip' + (state.play === pair[0] ? ' is-on' : '');
