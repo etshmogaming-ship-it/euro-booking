@@ -11,6 +11,10 @@
      وdevices اللي فوق تفضل نسخة احتياطية. */
   var SB = (S.supabase && S.supabase.url && S.supabase.anonKey) ? S.supabase : null;
 
+  /* المصادر: البرنامج بيكتب صفوف لكل مصدر، والصفحة بتعرض مصدر واحد بس */
+  var SOURCES = (Array.isArray(S.sources) && S.sources.length) ? S.sources.map(String) : null;
+  var FRESH_MS = (Number(S.sourceFreshMinutes) || 10) * 60000;
+
   var SLOT = Number(booking.slotMinutes) || 30;
   var DURATIONS = (booking.durations || [1, 2, 3]).map(Number);
   var DAYS = Number(booking.daysAhead) || 3;
@@ -281,15 +285,62 @@
   }
 
   /* ---------- live data from the shop ---------- */
-  var live = { ok: false, at: 0, busy: false, timer: null };
+  var live = { source: null, dataAt: null, rows: false, busy: false, timer: null, clock: null };
   var REFRESH_MS = 45000;
+  var STALE_MS = 90000;   /* دقيقة ونص */
 
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function hhmm(mins) {
     var m = ((Number(mins) % 1440) + 1440) % 1440;
     return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
   }
-  function clockNow() { return fmtTime(new Date().getHours() * 60 + new Date().getMinutes()); }
+  function clockOf(ts) { var d = new Date(ts); return fmtTime(d.getHours() * 60 + d.getMinutes()); }
+  function agoLabel(ms) {
+    var m = Math.max(0, Math.floor(ms / 60000));
+    if (m < 1) return '';
+    if (m === 1) return 'دقيقة';
+    if (m === 2) return 'دقيقتين';
+    if (m <= 10) return m + ' دقائق';
+    if (m < 60) return m + ' دقيقة';
+    var h = Math.floor(m / 60);
+    if (h === 1) return 'ساعة';
+    if (h === 2) return 'ساعتين';
+    return h <= 10 ? h + ' ساعات' : h + ' ساعة';
+  }
+
+  function parseTs(v) {
+    var t = Date.parse(String(v || '').replace(/\.\d+/, ''));
+    return isNaN(t) ? null : t;
+  }
+  function newestTs(rows) {
+    var best = null;
+    rows.forEach(function (r) {
+      var t = parseTs(r.updated_at);
+      if (t !== null && (best === null || t > best)) best = t;
+    });
+    return best;
+  }
+
+  /* المصدر اللي بيتعرض: أول مصدر في الترتيب عنده صفوف وحديث خلال sourceFreshMinutes،
+     ولو مفيش مصدر حديث خد المصدر اللي أحدث updated_at. بيرجع {name, rows, ts} */
+  function pickSource(all) {
+    var bySrc = {}, names = [];
+    all.forEach(function (r) {
+      var s = String(r.source == null ? '' : r.source);
+      if (!bySrc[s]) { bySrc[s] = []; names.push(s); }
+      bySrc[s].push(r);
+    });
+    var order = SOURCES || names;
+    var fresh = null, newest = null;
+    order.forEach(function (name) {
+      var list = bySrc[name];
+      if (!list || !list.length) return;
+      var ts = newestTs(list);
+      if (ts !== null && Date.now() - ts <= FRESH_MS && !fresh) fresh = { name: name, rows: list, ts: ts };
+      if (!newest || (ts !== null && (newest.ts === null || ts > newest.ts))) newest = { name: name, rows: list, ts: ts };
+    });
+    return fresh || newest;
+  }
 
   function sbBase() { return String(SB.url).replace(/\/+$/, '') + '/rest/v1/'; }
   function sbHeaders() { return { apikey: SB.anonKey, Authorization: 'Bearer ' + SB.anonKey }; }
@@ -350,15 +401,19 @@
     if (!el) return;
     if (!SB) { el.hidden = true; return; }
     el.hidden = false;
-    el.classList.toggle('is-stale', !live.ok);
-    if (live.ok) {
-      el.textContent = 'محدّث من المحل • ' + clockNow();
-    } else if (live.at) {
-      var mins = Math.max(1, Math.round((Date.now() - live.at) / 60000));
-      el.textContent = 'آخر تحديث من ' + mins + ' دقيقة';
+    var stale = true, text;
+    if (live.dataAt) {
+      var age = Date.now() - live.dataAt;
+      stale = age > STALE_MS;
+      text = stale ? 'آخر تحديث من ' + (agoLabel(age) || 'دقيقة') : 'محدّث من المحل • ' + clockOf(live.dataAt);
+    } else if (live.rows) {
+      stale = false;
+      text = 'محدّث من المحل';
     } else {
-      el.textContent = 'مش قادر يحدّث من المحل دلوقتي';
+      text = 'مش قادر يحدّث من المحل دلوقتي';
     }
+    el.classList.toggle('is-stale', stale);
+    el.textContent = text;
   }
 
   function repaintAll() {
@@ -379,17 +434,20 @@
   function refreshLive() {
     if (!SB || live.busy) return;
     live.busy = true;
-    var devP = withTimeout(sbGet('devices', 'select=id,name,type,note,single,multi,status,busy_until&order=sort,id'), 12000);
+    var devP = withTimeout(sbGet('devices', 'select=id,source,name,type,note,single,multi,status,busy_until,updated_at&order=sort,id'), 12000);
     var shopP = withTimeout(sbGet('shop', 'select=name,area,phone,whatsapp,hours_open,hours_close,closed_days,currency,maps_url&limit=1'), 12000)
       .catch(function () { return null; });
 
     Promise.all([devP, shopP]).then(function (res) {
-      var list = (Array.isArray(res[0]) ? res[0] : []).map(mapRow).filter(function (d) { return d.name; });
+      var pick = pickSource(Array.isArray(res[0]) ? res[0] : []);
+      if (!pick) throw new Error('no rows');
+      var list = pick.rows.map(mapRow).filter(function (d) { return d.name; });
       if (!list.length) throw new Error('empty');
       devices = list;
+      live.source = pick.name;
+      live.dataAt = pick.ts;
+      live.rows = true;
       if (Array.isArray(res[1]) && res[1][0]) applyShop(res[1][0]);
-      live.ok = true;
-      live.at = Date.now();
       reconcilePick();
       repaintAll();
     }).catch(function () {
@@ -403,8 +461,16 @@
   function startLive() {
     if (!SB) return;
     paintFresh();
-    function stop() { if (live.timer) { clearInterval(live.timer); live.timer = null; } }
-    function run() { stop(); live.timer = setInterval(refreshLive, REFRESH_MS); refreshLive(); }
+    function stop() {
+      if (live.timer) { clearInterval(live.timer); live.timer = null; }
+      if (live.clock) { clearInterval(live.clock); live.clock = null; }
+    }
+    function run() {
+      stop();
+      live.timer = setInterval(refreshLive, REFRESH_MS);
+      live.clock = setInterval(paintFresh, 15000);
+      refreshLive();
+    }
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') run(); else stop();
     });
