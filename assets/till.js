@@ -8,6 +8,7 @@
   var PIN_KEY = 'euro_till_pin';
   var WAIT_KEY = 'euro_till_waiting';
   var START_KEY = 'euro_till_starts';
+  var MODE_KEY = 'euro_till_modes';
   var REFRESH_MS = 20000;     /* البرنامج بيحدّث كل 30 ثانية، والصفحة بتسأل كل 20 */
   var STALE_MS = 75000;
   var DUE_STALE_MS = 180000;
@@ -24,6 +25,12 @@
     method: 'كاش',
     waiting: {},          /* sess_id -> { at, device, total, paid } */
     starts: {},           /* device_id -> { at, name, mode } */
+    modes: {},            /* device_id -> { at, to, sess } — تحويل مستني الكمبيوتر */
+    totals: null,         /* أرقام اليوم والوردية من البرنامج */
+    totAt: 0,             /* وقت حساب الأرقام */
+    modeDev: null,
+    modeTo: '',
+    switching: false,
     startDev: null,
     startMode: 'فردي',
     startPlan: '',
@@ -57,6 +64,12 @@
   }
   function saveStarts() {
     try { localStorage.setItem(START_KEY, JSON.stringify(state.starts)); } catch (e) {}
+  }
+  function readModes() {
+    try { return JSON.parse(localStorage.getItem(MODE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveModes() {
+    try { localStorage.setItem(MODE_KEY, JSON.stringify(state.modes)); } catch (e) {}
   }
 
   /* ---------------- formatting ---------------- */
@@ -220,6 +233,7 @@
       state.lastOk = Date.now();
       pruneWaiting(d);
       pruneStarts(d);
+      pruneModes(d);
       showApp();
       render();
     });
@@ -252,6 +266,22 @@
   function waitKey(dev) {
     return dev && dev.sess_id != null ? String(dev.sess_id) : 'dev:' + (dev && dev.id);
   }
+  /* تحويل مطلوب من الموبايل ولسه مستني الكمبيوتر: بيتشال أول ما البرنامج
+     ينفذه (النظام بيتغير)، أو الجلسة تقفل، أو الجهاز يتغير. */
+  function pruneModes(d) {
+    var list = (d && d.devices) || [], byId = {}, now = Date.now(), changed = false;
+    list.forEach(function (dev) { byId[String(dev.id)] = dev; });
+    Object.keys(state.modes).forEach(function (id) {
+      var m = state.modes[id], dev = byId[id];
+      if (!m || !dev || dev.status !== 'busy' || now - (m.at || 0) > WAIT_MAX_MS ||
+          dev.mode === m.to ||
+          (m.sess != null && dev.sess_id != null && String(m.sess) !== String(dev.sess_id))) {
+        delete state.modes[id];
+        changed = true;
+      }
+    });
+    if (changed) saveModes();
+  }
 
   /* ---------------- render ---------------- */
   function render() {
@@ -264,7 +294,10 @@
     $('statFree').textContent = free.length;
     var localCloses = Object.keys(state.waiting).length;
     var localStarts = Object.keys(state.starts).length;
-    $('statPending').textContent = Math.max(localCloses, Number(d.pending) || 0) + localStarts;
+    $('statPending').textContent = Math.max(localCloses, Number(d.pending) || 0) + localStarts
+      + Object.keys(state.modes).length;
+
+    paintTotals(d);
 
     var wrap = $('busyList');
     wrap.innerHTML = '';
@@ -350,11 +383,21 @@
       if (dueAt && Date.now() - dueAt.getTime() > DUE_STALE_MS) {
         card.appendChild(mk('p', 'dev__warn', 'البرنامج مش محدّث من ' + (ago(Date.now() - dueAt.getTime()) || 'شوية') + ' — المبلغ آخر حاجة وصلت.'));
       }
+      var mo = state.modes[String(dev.id)];
+      if (mo) {
+        card.appendChild(mk('p', 'dev__warn', 'اتحوّل من هنا لـ' + mo.to + ' — مستني الكمبيوتر.'));
+      }
       var acts = mk('div', 'dev__actions');
       var btn = mk('button', 'btn btn--red', 'إنهاء ودفع');
       btn.type = 'button';
       btn.addEventListener('click', function () { openSheet(dev); });
       acts.appendChild(btn);
+      if (!mo) {
+        var mb = mk('button', 'btn btn--ghost', 'تحويل لـ' + (dev.mode === 'مالتي' ? 'فردي' : 'مالتي'));
+        mb.type = 'button';
+        mb.addEventListener('click', function () { openMode(dev); });
+        acts.appendChild(mb);
+      }
       card.appendChild(acts);
     }
     return card;
@@ -541,7 +584,7 @@
   }
   function paintDonePending() {
     var n = Math.max(Object.keys(state.waiting).length, state.data ? Number(state.data.pending) || 0 : 0);
-    var count = n + Object.keys(state.starts).length;
+    var count = n + Object.keys(state.starts).length + Object.keys(state.modes).length;
     $('donePending').textContent = count
       ? 'فيه ' + countTxt(count) + ' مستنية الكمبيوتر. لو الكمبيوتر مقفول، هتتنفذ أول ما يفتح.'
       : 'الكمبيوتر محدّث — مفيش حاجة مستنية.';
@@ -620,6 +663,171 @@
     });
   }
 
+  /* ---------------- حساب اليوم (1.5.20) ---------------- */
+  function fmtDay(dstr) {
+    var d = parseDate(String(dstr || '') + 'T12:00:00');
+    if (!d) return '';
+    try { return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    catch (e) { return String(dstr || ''); }
+  }
+  function countSessions(n) {
+    n = Number(n) || 0;
+    if (n === 1) return 'جلسة واحدة';
+    if (n === 2) return 'جلستين';
+    if (n <= 10) return n + ' جلسات';
+    return n + ' جلسة';
+  }
+  function paintTotals(d) {
+    var t = d && d.totals;
+    var today = t && t.today ? t.today : null;
+    var shift = t && t.shift ? t.shift : null;
+    var at = parseDate(d && d.totals_at);
+    show($('totPanel'), true);
+    state.totals = today ? t : null;
+    state.totAt = at ? at.getTime() : 0;
+    if (!today) {
+      $('dayTotal').textContent = '—';
+      $('dayCount').textContent = 'مش متاح';
+      $('shiftTotal').textContent = '—';
+      $('shiftCount').textContent = '';
+      return;
+    }
+    $('dayTotal').textContent = money(today.total);
+    $('dayCount').textContent = countSessions(today.count);
+    $('shiftTotal').textContent = shift ? money(shift.total) : '—';
+    $('shiftCount').textContent = shift ? countSessions(shift.count) : 'مفيش وردية مفتوحة';
+  }
+  function totBlock(title, sub, o) {
+    var wrap = mk('div', 'totblock');
+    var head = mk('div', 'totblock__head');
+    head.appendChild(mk('b', null, title));
+    if (sub) head.appendChild(mk('small', null, sub));
+    wrap.appendChild(head);
+    [['عدد الجلسات', countSessions(o.count), ''],
+     ['إجمالي الدخل', money(o.total), ''],
+     ['كاش', money(o.cash), ''],
+     ['تحويل', money(o.tr), ''],
+     ['آجل', money(o.credit), ''],
+     ['الخصومات', money(o.disc), o.points ? ('منها نقاط ' + money(o.points)) : ''],
+     ['الصافي', money(o.net), o.exp ? ('بعد مصروفات ' + money(o.exp)) : '']].forEach(function (r) {
+      var line = mk('div', 'kv' + (r[0] === 'الصافي' ? ' kv--total' : ''));
+      var k = mk('span', null, r[0]);
+      if (r[2]) k.appendChild(mk('small', null, r[2]));
+      line.appendChild(k);
+      line.appendChild(mk('b', null, r[1]));
+      wrap.appendChild(line);
+    });
+    return wrap;
+  }
+  function paintTotSheet() {
+    var box = $('totBody');
+    box.innerHTML = '';
+    var t = state.totals;
+    var note = $('totNote');
+    if (!t) {
+      note.hidden = false;
+      note.textContent = 'الأرقام لسه مش متاحة — محتاجة نسخة البرنامج الجديدة (1.5.20) وكود السيرفر اللي جاي معاها يتشغّلوا مرة واحدة.';
+      return;
+    }
+    box.appendChild(totBlock('النهاردة', fmtDay(t.today.date), t.today));
+    if (t.shift) {
+      var from = parseDate(t.shift.from);
+      var sub = from ? ('من ' + clock(from)) : '';
+      if (t.shift.owner) sub += (sub ? ' — ' : '') + t.shift.owner;
+      box.appendChild(totBlock('الوردية الحالية', sub, t.shift));
+    } else {
+      var line = mk('div', 'totblock');
+      var head = mk('div', 'totblock__head');
+      head.appendChild(mk('b', null, 'الوردية الحالية'));
+      line.appendChild(head);
+      line.appendChild(mk('p', 'empty', 'مفيش وردية مفتوحة دلوقتي.'));
+      box.appendChild(line);
+    }
+    if (state.totAt && Date.now() - state.totAt > 10 * 60000) {
+      note.hidden = false;
+      note.textContent = 'آخر تحديث للأرقام قبل ' + (ago(Date.now() - state.totAt) || 'شوية') + '. لو البرنامج مقفول، الأرقام بتفضل آخر حاجة وصلت.';
+    } else {
+      note.hidden = true;
+      note.textContent = '';
+    }
+  }
+  function openTotals() {
+    paintTotSheet();
+    show($('totWrap'), true);
+  }
+  function closeTotals() { show($('totWrap'), false); }
+
+  /* ---------------- تحويل فردي/مالتي من الموبايل (1.5.20) ---------------- */
+  function openMode(dev) {
+    var to = dev.mode === 'مالتي' ? 'فردي' : 'مالتي';
+    state.modeDev = dev;
+    state.modeTo = to;
+    $('modeTitle').textContent = 'تحويل ' + (dev.name || ('جهاز ' + dev.id)) + ' لـ' + to;
+    $('modeFrom').textContent = dev.mode || '—';
+    $('modeTo').textContent = to;
+    var rate = to === 'مالتي' ? num(dev.rate_multi) : num(dev.rate_single);
+    $('modeRate').textContent = (isFinite(rate) && rate > 0)
+      ? (money(dev.rate) + ' ← ' + money(rate))
+      : money(dev.rate);
+    $('modeDue').textContent = money(dev.due);
+    $('modeErr').hidden = true;
+    $('modeConfirm').disabled = false;
+    show($('modeWrap'), true);
+  }
+  function closeMode() {
+    state.modeDev = null;
+    show($('modeWrap'), false);
+  }
+  function modeErr(t) { var n = $('modeErr'); n.textContent = t; n.hidden = false; }
+  function confirmMode() {
+    var dev = state.modeDev;
+    if (!dev || state.switching) return;
+    var to = state.modeTo;
+    state.switching = true;
+    $('modeConfirm').disabled = true;
+    $('modeErr').hidden = true;
+    rpc('phone_mode', {
+      p_pin: state.pin,
+      p_client_id: uuid(),
+      p_device_id: String(dev.id),
+      p_sess_id: dev.sess_id == null ? null : Number(dev.sess_id),
+      p_mode: to,
+      p_at: new Date().toISOString()
+    }).then(function (res) {
+      state.switching = false;
+      $('modeConfirm').disabled = false;
+      if (res.status === 404) {
+        modeErr('التحويل من الموبايل لسه مش متفعّل على السيرفر. محتاج ملف الـ SQL الجديد يتشغّل الأول (مرة واحدة).');
+        return;
+      }
+      if (res.net || !res.status) { modeErr('مفيش نت. مفيش حاجة اتسجلت — جرب تاني لما النت يرجع.'); return; }
+      var d = first(res.data);
+      if (!d || d.ok !== true) {
+        var e = d && d.error;
+        if (e === 'bad' || e === 'locked' || e === 'none') { closeMode(); pinFailed(e); return; }
+        modeErr('مقدرناش نسجل التحويل. جرب تاني.');
+        return;
+      }
+      state.modes[String(dev.id)] = { at: Date.now(), to: to, sess: dev.sess_id };
+      saveModes();
+      closeMode();
+      showDoneMode(dev, to, d.dup === true);
+      load();
+    });
+  }
+  function showDoneMode(dev, to, dup) {
+    $('doneTitle').textContent = dup ? 'كان متسجل خلاص' : 'اتسجل';
+    $('doneSub').textContent = dup
+      ? 'التحويل ده كان اتسجل قبل كده، مش هيتنفذ مرتين.'
+      : 'هيوصل للكمبيوتر أول ما يرجع ويحوّل الجهاز.';
+    $('doneK1').textContent = 'الجهاز';
+    $('doneK2').textContent = 'النظام الجديد';
+    $('doneV1').textContent = (dev.name || ('جهاز ' + dev.id)) + (dev.type ? ' — ' + dev.type : '');
+    $('doneV2').textContent = to;
+    paintDonePending();
+    show($('doneWrap'), true);
+  }
+
   /* ---------------- timers ---------------- */
   function startPoll() {
     stopPoll();
@@ -696,6 +904,16 @@
     });
     $('startConfirm').addEventListener('click', confirmStart);
     $('startCancel').addEventListener('click', closeStart);
+    $('totalsOpen').addEventListener('click', openTotals);
+    $('totClose').addEventListener('click', closeTotals);
+    $('totWrap').addEventListener('click', function (e) {
+      if (e.target.getAttribute && e.target.getAttribute('data-cancel-tot')) closeTotals();
+    });
+    $('modeConfirm').addEventListener('click', confirmMode);
+    $('modeCancel').addEventListener('click', closeMode);
+    $('modeWrap').addEventListener('click', function (e) {
+      if (e.target.getAttribute && e.target.getAttribute('data-cancel-mode')) closeMode();
+    });
     $('startWrap').addEventListener('click', function (e) {
       if (e.target.getAttribute && e.target.getAttribute('data-cancel-start')) closeStart();
     });
@@ -721,6 +939,7 @@
     state.pin = readPin();
     state.waiting = readWaiting();
     state.starts = readStarts();
+    state.modes = readModes();
     bind();
     startTick();
     if (state.pin) load(); else { gateMsg('الكود اللي متحط في البرنامج على الكمبيوتر.'); showGate(); }

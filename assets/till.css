@@ -249,3 +249,26 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 8px}
 .sheet--done .kv{text-align:start}
 .done__pending{margin:12px 0 0;font-size:12.5px;color:#ffd08a}
 .sheet--done .btn{margin-top:16px;width:100%}
+
+/* ======================= 1.5.20: حساب اليوم + تحويل النظام ======================= */
+.dayrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.daycell{
+  background:var(--panel2); border:1px solid var(--line); border-radius:14px;
+  padding:10px 12px; display:flex; flex-direction:column; gap:2px; text-align:center;
+}
+.daycell__k{font-size:10.5px;color:var(--muted)}
+.daycell__v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--green)}
+.daycell--shift .daycell__v{color:var(--blue)}
+.daycell__s{font-size:10.5px;color:var(--muted)}
+.daymore{margin-top:10px;width:100%;padding:9px 12px;font-size:13px;border-radius:12px}
+.totblock{margin-bottom:12px}
+.totblock__head{display:flex;align-items:baseline;gap:8px;margin:2px 0 6px}
+.totblock__head b{font-size:13.5px;font-weight:800}
+.totblock__head small{font-size:11px;color:var(--muted)}
+.totblock .kv{margin-bottom:4px}
+.sheet__hint{margin:10px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5}
+.totblock .kv{padding:7px 0;font-size:13.5px}
+.totblock .kv b{font-size:14.5px}
+.totblock .kv small{color:var(--muted);font-size:10.5px;margin-inline-start:6px;font-weight:600}
+.totblock .kv--total{margin-top:8px;padding:10px 12px}
+.totblock .kv--total b{font-size:18px}

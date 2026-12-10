@@ -80,6 +80,26 @@
       </div>
     </section>
 
+    <section class="panel" id="totPanel">
+      <div class="panel__head">
+        <h2>حساب اليوم</h2>
+        <span class="bar" aria-hidden="true"></span>
+      </div>
+      <div class="dayrow">
+        <div class="daycell">
+          <span class="daycell__k">النهاردة</span>
+          <b class="daycell__v" id="dayTotal">—</b>
+          <small class="daycell__s" id="dayCount">—</small>
+        </div>
+        <div class="daycell daycell--shift">
+          <span class="daycell__k">الوردية</span>
+          <b class="daycell__v" id="shiftTotal">—</b>
+          <small class="daycell__s" id="shiftCount">—</small>
+        </div>
+      </div>
+      <button type="button" class="btn btn--ghost daymore" id="totalsOpen">التفاصيل</button>
+    </section>
+
     <section class="panel">
       <div class="panel__head">
         <h2>الأجهزة المشغولة</h2>
@@ -182,6 +202,41 @@
     <div class="sheet__actions">
       <button type="button" class="btn btn--green" id="startConfirm">تشغيل</button>
       <button type="button" class="btn btn--ghost" id="startCancel">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= TOTALS SHEET ======================= -->
+<div class="sheet-wrap" id="totWrap" hidden>
+  <div class="sheet-backdrop" data-cancel-tot="1"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="totTitle">
+    <h2 class="sheet__title" id="totTitle">حساب اليوم</h2>
+    <div id="totBody"></div>
+    <p class="sheet__note" id="totNote" hidden></p>
+    <p class="sheet__hint">الأرقام من البرنامج — بتتحدّث كل ما يحصل حركة.</p>
+    <div class="sheet__actions">
+      <button type="button" class="btn btn--blue" id="totClose">رجوع</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= MODE SHEET ======================= -->
+<div class="sheet-wrap" id="modeWrap" hidden>
+  <div class="sheet-backdrop" data-cancel-mode="1"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modeTitle">
+    <h2 class="sheet__title" id="modeTitle">تحويل الجهاز</h2>
+
+    <div class="kv"><span>النظام الحالي</span><b id="modeFrom">—</b></div>
+    <div class="kv"><span>النظام الجديد</span><b id="modeTo">—</b></div>
+    <div class="kv"><span>سعر الساعة</span><b id="modeRate">—</b></div>
+    <div class="kv kv--total"><span>الحساب لحد دلوقتي</span><b id="modeDue">—</b></div>
+
+    <p class="sheet__hint">الوقت اللي فات بيتحسب بسعر النظام القديم، واللي جاي بسعره الجديد.</p>
+    <p class="sheet__err" id="modeErr" hidden></p>
+
+    <div class="sheet__actions">
+      <button type="button" class="btn btn--green" id="modeConfirm">تحويل</button>
+      <button type="button" class="btn btn--ghost" id="modeCancel">إلغاء</button>
     </div>
   </div>
 </div>
